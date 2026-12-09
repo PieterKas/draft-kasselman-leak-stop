@@ -31,11 +31,6 @@ About This Document
    Status information for this document may be found at
    https://datatracker.ietf.org/doc/draft-kasselman-leak-stop/.
 
-   Discussion of this document takes place on the leak Working Group
-   mailing list (mailto:leak@ietf.org), which is archived at
-   https://mailarchive.ietf.org/arch/browse/leak/.  Subscribe at
-   https://www.ietf.org/mailman/listinfo/leak/.
-
    Source for this draft and an issue tracker can be found at
    https://github.com/PieterKas/draft-kasselman-leak-stop.
 
