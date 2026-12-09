@@ -15,8 +15,8 @@ keyword:
  - JWT bearer grant
  - key rotation
 venue:
-  mail: leak@ietf.org
-  github: PieterKas/draft-kasselman-leak-stop
+#  mail: leak@ietf.org
+  github: "PieterKas/draft-kasselman-leak-stop"
 
 author:
  -
