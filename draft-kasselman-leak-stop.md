@@ -71,19 +71,19 @@ informative:
 
 --- abstract
 
-API keys are long-lived shared secrets that are copied between systems, hard to attribute, and costly to rotate. This document defines the Secret-to-Token OAuth Profile (STOP). Under STOP, a client obtains the credential it presents to an API by making a JWT bearer grant request (RFC 7523) to a Key and Access Token Service (KATS). The credential can be a static API key, a rotating API key, or an OAuth access token. This gives API key deployments one small client change, followed by an incremental path to rotating keys, to access tokens, and to no pre-shared secrets at all.
+API keys are long-lived shared secrets used as credentials to authenticate and authorize access to an API. They are prone to leaking, and a leaked API key must be rotated. Rotation is operationally complex and frequently causes outages. This document defines the Secret-to-Token OAuth Profile (STOP). STOP lets an application obtain a new credential by making a JWT bearer grant request (RFC 7523) to a Key and Access Token Service (KATS). The application treats the returned credential as opaque. The credential can be an API key or an OAuth access token, depending on a request parameter. Because the same protocol returns either, STOP provides a migration path from API keys to OAuth access tokens. STOP also decouples authentication from authorization. This provides a second migration path, from static symmetric keys to ephemeral asymmetric keys used for authentication, with a range of options in between.
 
 --- middle
 
 # Introduction
 
-API keys remain the most widely deployed way to authenticate calls to HTTP APIs, inside enterprises and across the public Internet. OAuth 2.0 {{RFC6749}} was designed for exactly this problem, yet many API providers and their clients never adopt it. To them, the cost of moving from "put this string in a header" to a full OAuth deployment looks too high.
+API keys are widely used to authenticate and authorize calls to HTTP APIs, inside enterprises and across the public Internet. OAuth 2.0 {{RFC6749}} is an authorization framework that does far more than API keys do. It supports user consent, delegation to third-party applications, scoped and time-limited access, and several ways to authenticate clients. However, in its simplest form, an application obtains an access token and presents it to an API, and that access token is functionally an API key. This document profiles only the subset of OAuth needed to issue and rotate credentials that the application treats as opaque, which can be either API keys or access tokens. It also provides an on-ramp to the broader OAuth and WIMSE family of standards for deployments that later want it.
 
 ## An API Key Is an Unstructured Access Token
 
-In OAuth, a client authenticates to an authorization server, obtains an access token, and presents that token to a resource server. Viewed from the resource server, an access token is a credential the client presents on each request. So is an API key. The differences are that an access token is obtained through a defined protocol, may expire, and may carry structure (including restricted validity periods) describing who it was issued to and for what. An API key is typically handed out once, never expires, and carries no structure.
+In OAuth, a client obtains an access token from an authorization server and presents that token to a resource server. From the resource server's perspective, an access token is a credential that the client presents with each request. An API key is the same. The two differ in how they are issued and in what they convey. An access token is obtained through a defined protocol, typically has a limited lifetime, and can carry structured information about the party it was issued to and the access it grants. An API key is typically issued once through a provider-specific process (often manual), does not expire, and conveys no such information.
 
-This document takes the view that an API key is an access token without structure and, often, without a lifetime. It follows that API keys can be issued the way access tokens are issued, using the existing OAuth token endpoint, grant types and client authentication methods.
+This document treats an API key as an access token that has no structure and, in most deployments, no defined lifetime. API keys can therefore be issued in the same way as access tokens, using the OAuth token endpoint, grant types, and client authentication methods that already exist.
 
 ## The Secret-to-Token OAuth Profile
 
@@ -96,7 +96,7 @@ Two things can change independently over time without changing the protocol:
 
 ## Goals
 
-- Require one change in client behaviour: call the KATS before presenting a credential.
+- Require limited change in client behaviour: call the KATS before presenting a credential.
 - Allow each deployment to move along either dimension ({{dimensions}}) at its own pace.
 - Reuse existing OAuth mechanisms: grants, client authentication, metadata and discovery.
 - Allow the KATS to start as a small endpoint on the resource server's own origin.
@@ -116,7 +116,7 @@ Two things can change independently over time without changing the protocol:
 
 This document uses the terms "access token", "authorization server", "client", "resource server" and "token endpoint" defined by OAuth 2.0 {{RFC6749}}, and "assertion" as defined in {{RFC7521}}. It also defines the following terms.
 
-**API Key:** An opaque string that a client presents to a resource server on each request, typically in an HTTP header, to authenticate the request. An API key carries no structure the client is expected to interpret. In this specification it is issued and handled like an opaque OAuth access token. It differs only in its token type identifier and in how it is presented to the resource server ({{token-response}} and {{rs-metadata}}).
+**API Key:** An opaque string that a client presents to a resource server on each request, typically in an HTTP header, to authenticate and authorize the request. An API key carries no structure the client is expected to interpret. In this specification it is issued and handled like an opaque OAuth access token. It differs only in its token type identifier and in how it is presented to the resource server ({{token-response}} and {{rs-metadata}}).
 
 **Static API Key:** An API key that does not expire, or whose lifetime is long and not signalled to the client.
 
@@ -124,15 +124,15 @@ This document uses the terms "access token", "authorization server", "client", "
 
 **Credential:** Whatever the client presents to the resource server: a static API key, a rotating API key, or an access token.
 
-**Key and Access Token Service (KATS):** An OAuth authorization server {{RFC6749}} that issues credentials under this profile. A KATS MAY be co-located with the resource server, MAY serve only a single resource server, and MAY at first issue only API keys. A KATS is an authorization server in every respect relevant to this document. OAuth authorization server metadata {{RFC8414}}, protected resource metadata {{RFC9728}} and the assertion types and client authentication methods referenced here apply to it unchanged.
+**Key and Access Token Service (KATS):** A credential issuance server that implements the issuance protocol defined in this document. A KATS can be co-located with the resource server, can serve a single resource server, and can initially issue only API keys. In OAuth terms, a KATS acts as an authorization server {{RFC6749}}. Authorization server metadata {{RFC8414}}, protected resource metadata {{RFC9728}}, and the assertion types and client authentication methods referenced in this document apply to it unchanged.
 
-**Bootstrap Credential:** The credential a client uses to form the authorization grant in its first request to the KATS, for example an API key issued before the deployment adopted this profile or a Workload Authorization Grant or JWT-SVID issued by a workload identity platform.
+**Bootstrap Credential:** The credential a client uses to form the authorization grant in its first request to the KATS, for example an API key issued before the deployment adopted this profile or a WIMSE Workload Authorization Grant or SPIFFE JWT-SVID issued by a workload identity platform.
 
 **Key Thumbprint:** The base64url encoding {{RFC4648}} of the SHA-256 hash of an API key's octets. It identifies an API key without revealing it.
 
 # Problem Statement
 
-API keys persist because they are simple to issue and simple to use. The same simplicity produces the problems below. Every one of them gets worse the longer a key lives.
+API keys persist because they are simple to issue and simple to use. The same simplicity produces the problems below. These problems compound over time and as deployments scale.
 
 ## Sharing and Secrecy
 
@@ -152,15 +152,9 @@ A leaked long-lived key must be revoked at once, which breaks every legitimate h
 
 # Overview
 
-The basic flow is the same, regardless of the bootstrap credential or the returned credential. The client sends one token request to the KATS. That request is a JWT bearer authorization grant request as defined in {{RFC7523}}, profiled by this document in {{protocol}}. The client then receives a credential and presents it to the resource server. Only two inputs vary, namely the assertion the client sends, and the credential type it asks for.
+The basic flow is the same, regardless of the bootstrap credential or the returned credential. The client sends he same request to the KATS. That request is a JWT bearer authorization grant request as defined in {{RFC7523}}, profiled by this document in {{protocol}}. The client then receives a credential and presents it to the resource server. The assertion the client sends, and the credential type it asks for are treated as parameters of the protocol that the deployment choose, based on its risk profile.
 
-Below there are five examples of how this flow works, starting with the most basic version (use an API key to key the authorization grant and request a fresh API key) to using a platform attested bootstrap credential (WAG or SPIFFE) to request an OAuth access token. Note that the protocol and flow does not change, just the parameters, authorization grant assertions and the richness of the returned object, starting with an API key and ending with an OAuth access token.
-
-## Roles
-
-- **Client:** calls the resource server. Under this profile it always obtains its credential from the KATS first. Bootstrapping of the initial credential ("secret 0") may be manual or platform attested, depending on the risk profile and maturity of the deployment.
-- **KATS:** the Key and Access Token Service. It validates the assertion and issues the requested credential. It may run on the resource server's own origin.
-- **Resource Server:** accepts API keys, access tokens or both, and advertises which in its metadata ({{metadata}}).
+This section presents five example flows. The first is the simplest and shows how the client uses an existing API key to compute the authorization grant and requests a new API key. The last uses a credential issued by a workload identity platform, either a JWT-SVID {{SPIFFE}} or a Workload Authorization Grant {{WAG}}, to request an OAuth access token. The protocol and the message flow are the same in every example. Only the assertion used as the authorization grant and the type of credential returned differ.
 
 ## Flow 1: Obtaining a Static API Key with an Existing API Key
 
