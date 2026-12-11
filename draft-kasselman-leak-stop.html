@@ -7,7 +7,7 @@
 <title>LEAK STOP: Limiting Exposure of API Keys with a Secret-to-Token OAuth Profile</title>
 <meta content="Pieter Kasselman" name="author">
 <meta content="
-       API keys are long-lived shared secrets that are copied between systems, hard to attribute, and costly to rotate. This document defines the Secret-to-Token OAuth Profile (STOP). Under STOP, a client obtains the credential it presents to an API by making a JWT bearer grant request (RFC 7523) to a Key and Access Token Service (KATS). The credential can be a static API key, a rotating API key, or an OAuth access token. This gives API key deployments one small client change, followed by an incremental path to rotating keys, to access tokens, and to no pre-shared secrets at all. 
+       API keys are long-lived shared secrets used as credentials to authenticate and authorize access to an API. They are prone to leaking, and a leaked API key must be rotated. Rotation is operationally complex and frequently causes outages. This document defines the Secret-to-Token OAuth Profile (STOP). STOP lets an application obtain a new credential by making a JWT bearer grant request (RFC 7523) to a Key and Access Token Service (KATS). The application treats the returned credential as opaque. The credential can be an API key or an OAuth access token, depending on a request parameter. Because the same protocol returns either, STOP provides a migration path from API keys to OAuth access tokens. STOP also decouples authentication from authorization. This provides a second migration path, from static symmetric keys to ephemeral asymmetric keys used for authentication, with a range of options in between. 
     " name="description">
 <meta content="xml2rfc 3.35.0" name="generator">
 <meta content="API key" name="keyword">
@@ -1048,7 +1048,7 @@ svg {
 </tr></thead>
 <tfoot><tr>
 <td class="left">Kasselman</td>
-<td class="center">Expires 12 June 2027</td>
+<td class="center">Expires 14 June 2027</td>
 <td class="right">[Page]</td>
 </tr></tfoot>
 </table>
@@ -1061,12 +1061,12 @@ svg {
 <dd class="internet-draft">draft-kasselman-leak-stop-latest</dd>
 <dt class="label-published">Published:</dt>
 <dd class="published">
-<time datetime="2026-12-09" class="published">9 December 2026</time>
+<time datetime="2026-12-11" class="published">11 December 2026</time>
     </dd>
 <dt class="label-intended-status">Intended Status:</dt>
 <dd class="intended-status">Standards Track</dd>
 <dt class="label-expires">Expires:</dt>
-<dd class="expires"><time datetime="2027-06-12">12 June 2027</time></dd>
+<dd class="expires"><time datetime="2027-06-14">14 June 2027</time></dd>
 <dt class="label-authors">Author:</dt>
 <dd class="authors">
 <div class="author">
@@ -1079,7 +1079,7 @@ svg {
 <h1 id="title">LEAK STOP: Limiting Exposure of API Keys with a Secret-to-Token OAuth Profile</h1>
 <section id="section-abstract">
       <h2 id="abstract"><a href="#abstract" class="selfRef">Abstract</a></h2>
-<p id="section-abstract-1">API keys are long-lived shared secrets that are copied between systems, hard to attribute, and costly to rotate. This document defines the Secret-to-Token OAuth Profile (STOP). Under STOP, a client obtains the credential it presents to an API by making a JWT bearer grant request (RFC 7523) to a Key and Access Token Service (KATS). The credential can be a static API key, a rotating API key, or an OAuth access token. This gives API key deployments one small client change, followed by an incremental path to rotating keys, to access tokens, and to no pre-shared secrets at all.<a href="#section-abstract-1" class="pilcrow">¶</a></p>
+<p id="section-abstract-1">API keys are long-lived shared secrets used as credentials to authenticate and authorize access to an API. They are prone to leaking, and a leaked API key must be rotated. Rotation is operationally complex and frequently causes outages. This document defines the Secret-to-Token OAuth Profile (STOP). STOP lets an application obtain a new credential by making a JWT bearer grant request (RFC 7523) to a Key and Access Token Service (KATS). The application treats the returned credential as opaque. The credential can be an API key or an OAuth access token, depending on a request parameter. Because the same protocol returns either, STOP provides a migration path from API keys to OAuth access tokens. STOP also decouples authentication from authorization. This provides a second migration path, from static symmetric keys to ephemeral asymmetric keys used for authentication, with a range of options in between.<a href="#section-abstract-1" class="pilcrow">¶</a></p>
 </section>
 <section class="note rfcEditorRemove" id="section-note.1">
       <h2 id="name-about-this-document">
@@ -1110,7 +1110,7 @@ svg {
         time. It is inappropriate to use Internet-Drafts as reference
         material or to cite them other than as "work in progress."<a href="#section-boilerplate.1-3" class="pilcrow">¶</a></p>
 <p id="section-boilerplate.1-4">
-        This Internet-Draft will expire on 12 June 2027.<a href="#section-boilerplate.1-4" class="pilcrow">¶</a></p>
+        This Internet-Draft will expire on 14 June 2027.<a href="#section-boilerplate.1-4" class="pilcrow">¶</a></p>
 </section>
 </div>
 <div id="copyright">
@@ -1180,25 +1180,22 @@ svg {
             <p id="section-toc.1-1.4.1"><a href="#section-4" class="auto internal xref">4</a>.  <a href="#name-overview" class="internal xref">Overview</a></p>
 <ul class="compact toc ulBare ulEmpty">
 <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.4.2.1">
-                <p id="section-toc.1-1.4.2.1.1"><a href="#section-4.1" class="auto internal xref">4.1</a>.  <a href="#name-roles" class="internal xref">Roles</a></p>
+                <p id="section-toc.1-1.4.2.1.1"><a href="#section-4.1" class="auto internal xref">4.1</a>.  <a href="#name-flow-1-obtaining-a-static-a" class="internal xref">Flow 1: Obtaining a Static API Key with an Existing API Key</a></p>
 </li>
               <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.4.2.2">
-                <p id="section-toc.1-1.4.2.2.1"><a href="#section-4.2" class="auto internal xref">4.2</a>.  <a href="#name-flow-1-obtaining-a-static-a" class="internal xref">Flow 1: Obtaining a Static API Key with an Existing API Key</a></p>
+                <p id="section-toc.1-1.4.2.2.1"><a href="#section-4.2" class="auto internal xref">4.2</a>.  <a href="#name-flow-2-obtaining-rotating-a" class="internal xref">Flow 2: Obtaining Rotating API Keys with an Existing API Key</a></p>
 </li>
               <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.4.2.3">
-                <p id="section-toc.1-1.4.2.3.1"><a href="#section-4.3" class="auto internal xref">4.3</a>.  <a href="#name-flow-2-obtaining-rotating-a" class="internal xref">Flow 2: Obtaining Rotating API Keys with an Existing API Key</a></p>
+                <p id="section-toc.1-1.4.2.3.1"><a href="#section-4.3" class="auto internal xref">4.3</a>.  <a href="#name-flow-3-private-key-jwt-stil" class="internal xref">Flow 3: Private Key JWT, Still Returning API Keys</a></p>
 </li>
               <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.4.2.4">
-                <p id="section-toc.1-1.4.2.4.1"><a href="#section-4.4" class="auto internal xref">4.4</a>.  <a href="#name-flow-3-private-key-jwt-stil" class="internal xref">Flow 3: Private Key JWT, Still Returning API Keys</a></p>
+                <p id="section-toc.1-1.4.2.4.1"><a href="#section-4.4" class="auto internal xref">4.4</a>.  <a href="#name-flow-4-obtaining-an-access-" class="internal xref">Flow 4: Obtaining an Access Token</a></p>
 </li>
               <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.4.2.5">
-                <p id="section-toc.1-1.4.2.5.1"><a href="#section-4.5" class="auto internal xref">4.5</a>.  <a href="#name-flow-4-obtaining-an-access-" class="internal xref">Flow 4: Obtaining an Access Token</a></p>
+                <p id="section-toc.1-1.4.2.5.1"><a href="#section-4.5" class="auto internal xref">4.5</a>.  <a href="#name-flow-5-workload-identity-fe" class="internal xref">Flow 5: Workload Identity Federation</a></p>
 </li>
               <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.4.2.6">
-                <p id="section-toc.1-1.4.2.6.1"><a href="#section-4.6" class="auto internal xref">4.6</a>.  <a href="#name-flow-5-workload-identity-fe" class="internal xref">Flow 5: Workload Identity Federation</a></p>
-</li>
-              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.4.2.7">
-                <p id="section-toc.1-1.4.2.7.1"><a href="#section-4.7" class="auto internal xref">4.7</a>.  <a href="#name-summary-of-the-flows" class="internal xref">Summary of the Flows</a></p>
+                <p id="section-toc.1-1.4.2.6.1"><a href="#section-4.6" class="auto internal xref">4.6</a>.  <a href="#name-summary-of-the-flows" class="internal xref">Summary of the Flows</a></p>
 </li>
             </ul>
 </li>
@@ -1354,14 +1351,14 @@ svg {
       <h2 id="name-introduction">
 <a href="#section-1" class="section-number selfRef">1. </a><a href="#name-introduction" class="section-name selfRef">Introduction</a>
       </h2>
-<p id="section-1-1">API keys remain the most widely deployed way to authenticate calls to HTTP APIs, inside enterprises and across the public Internet. OAuth 2.0 <span>[<a href="#RFC6749" class="cite xref">RFC6749</a>]</span> was designed for exactly this problem, yet many API providers and their clients never adopt it. To them, the cost of moving from "put this string in a header" to a full OAuth deployment looks too high.<a href="#section-1-1" class="pilcrow">¶</a></p>
+<p id="section-1-1">API keys are widely used to authenticate and authorize calls to HTTP APIs, inside enterprises and across the public Internet. OAuth 2.0 <span>[<a href="#RFC6749" class="cite xref">RFC6749</a>]</span> is an authorization framework that does far more than API keys do. It supports user consent, delegation to third-party applications, scoped and time-limited access, and several ways to authenticate clients. However, in its simplest form, an application obtains an access token and presents it to an API, and that access token is functionally an API key. This document profiles only the subset of OAuth needed to issue and rotate credentials that the application treats as opaque, which can be either API keys or access tokens. It also provides an on-ramp to the broader OAuth and WIMSE family of standards for deployments that later want it.<a href="#section-1-1" class="pilcrow">¶</a></p>
 <div id="an-api-key-is-an-unstructured-access-token">
 <section id="section-1.1">
         <h3 id="name-an-api-key-is-an-unstructur">
 <a href="#section-1.1" class="section-number selfRef">1.1. </a><a href="#name-an-api-key-is-an-unstructur" class="section-name selfRef">An API Key Is an Unstructured Access Token</a>
         </h3>
-<p id="section-1.1-1">In OAuth, a client authenticates to an authorization server, obtains an access token, and presents that token to a resource server. Viewed from the resource server, an access token is a credential the client presents on each request. So is an API key. The differences are that an access token is obtained through a defined protocol, may expire, and may carry structure (including restricted validity periods) describing who it was issued to and for what. An API key is typically handed out once, never expires, and carries no structure.<a href="#section-1.1-1" class="pilcrow">¶</a></p>
-<p id="section-1.1-2">This document takes the view that an API key is an access token without structure and, often, without a lifetime. It follows that API keys can be issued the way access tokens are issued, using the existing OAuth token endpoint, grant types and client authentication methods.<a href="#section-1.1-2" class="pilcrow">¶</a></p>
+<p id="section-1.1-1">In OAuth, a client obtains an access token from an authorization server and presents that token to a resource server. From the resource server's perspective, an access token is a credential that the client presents with each request. An API key is the same. The two differ in how they are issued and in what they convey. An access token is obtained through a defined protocol, typically has a limited lifetime, and can carry structured information about the party it was issued to and the access it grants. An API key is typically issued once through a provider-specific process (often manual), does not expire, and conveys no such information.<a href="#section-1.1-1" class="pilcrow">¶</a></p>
+<p id="section-1.1-2">This document treats an API key as an access token that has no structure and, in most deployments, no defined lifetime. API keys can therefore be issued in the same way as access tokens, using the OAuth token endpoint, grant types, and client authentication methods that already exist.<a href="#section-1.1-2" class="pilcrow">¶</a></p>
 </section>
 </div>
 <div id="the-secret-to-token-oauth-profile">
@@ -1388,7 +1385,7 @@ svg {
         </h3>
 <ul class="normal">
 <li class="normal" id="section-1.3-1.1">
-            <p id="section-1.3-1.1.1">Require one change in client behaviour: call the KATS before presenting a credential.<a href="#section-1.3-1.1.1" class="pilcrow">¶</a></p>
+            <p id="section-1.3-1.1.1">Require limited change in client behaviour: call the KATS before presenting a credential.<a href="#section-1.3-1.1.1" class="pilcrow">¶</a></p>
 </li>
           <li class="normal" id="section-1.3-1.2">
             <p id="section-1.3-1.2.1">Allow each deployment to move along either dimension (<a href="#dimensions" class="auto internal xref">Section 9.1</a>) at its own pace.<a href="#section-1.3-1.2.1" class="pilcrow">¶</a></p>
@@ -1443,12 +1440,12 @@ svg {
 described in BCP 14 <span>[<a href="#RFC2119" class="cite xref">RFC2119</a>]</span> <span>[<a href="#RFC8174" class="cite xref">RFC8174</a>]</span> when, and only when, they
 appear in all capitals, as shown here.<a href="#section-2-1" class="pilcrow">¶</a></p>
 <p id="section-2-2">This document uses the terms "access token", "authorization server", "client", "resource server" and "token endpoint" defined by OAuth 2.0 <span>[<a href="#RFC6749" class="cite xref">RFC6749</a>]</span>, and "assertion" as defined in <span>[<a href="#RFC7521" class="cite xref">RFC7521</a>]</span>. It also defines the following terms.<a href="#section-2-2" class="pilcrow">¶</a></p>
-<p id="section-2-3"><strong>API Key:</strong> An opaque string that a client presents to a resource server on each request, typically in an HTTP header, to authenticate the request. An API key carries no structure the client is expected to interpret. In this specification it is issued and handled like an opaque OAuth access token. It differs only in its token type identifier and in how it is presented to the resource server (<a href="#token-response" class="auto internal xref">Section 5.3</a> and <a href="#rs-metadata" class="auto internal xref">Section 8.1</a>).<a href="#section-2-3" class="pilcrow">¶</a></p>
+<p id="section-2-3"><strong>API Key:</strong> An opaque string that a client presents to a resource server on each request, typically in an HTTP header, to authenticate and authorize the request. An API key carries no structure the client is expected to interpret. In this specification it is issued and handled like an opaque OAuth access token. It differs only in its token type identifier and in how it is presented to the resource server (<a href="#token-response" class="auto internal xref">Section 5.3</a> and <a href="#rs-metadata" class="auto internal xref">Section 8.1</a>).<a href="#section-2-3" class="pilcrow">¶</a></p>
 <p id="section-2-4"><strong>Static API Key:</strong> An API key that does not expire, or whose lifetime is long and not signalled to the client.<a href="#section-2-4" class="pilcrow">¶</a></p>
 <p id="section-2-5"><strong>Rotating API Key:</strong> An API key issued with a stated lifetime, where each issuance returns a new value.<a href="#section-2-5" class="pilcrow">¶</a></p>
 <p id="section-2-6"><strong>Credential:</strong> Whatever the client presents to the resource server: a static API key, a rotating API key, or an access token.<a href="#section-2-6" class="pilcrow">¶</a></p>
-<p id="section-2-7"><strong>Key and Access Token Service (KATS):</strong> An OAuth authorization server <span>[<a href="#RFC6749" class="cite xref">RFC6749</a>]</span> that issues credentials under this profile. A KATS <span class="bcp14">MAY</span> be co-located with the resource server, <span class="bcp14">MAY</span> serve only a single resource server, and <span class="bcp14">MAY</span> at first issue only API keys. A KATS is an authorization server in every respect relevant to this document. OAuth authorization server metadata <span>[<a href="#RFC8414" class="cite xref">RFC8414</a>]</span>, protected resource metadata <span>[<a href="#RFC9728" class="cite xref">RFC9728</a>]</span> and the assertion types and client authentication methods referenced here apply to it unchanged.<a href="#section-2-7" class="pilcrow">¶</a></p>
-<p id="section-2-8"><strong>Bootstrap Credential:</strong> The credential a client uses to form the authorization grant in its first request to the KATS, for example an API key issued before the deployment adopted this profile or a Workload Authorization Grant or JWT-SVID issued by a workload identity platform.<a href="#section-2-8" class="pilcrow">¶</a></p>
+<p id="section-2-7"><strong>Key and Access Token Service (KATS):</strong> A credential issuance server that implements the issuance protocol defined in this document. A KATS can be co-located with the resource server, can serve a single resource server, and can initially issue only API keys. In OAuth terms, a KATS acts as an authorization server <span>[<a href="#RFC6749" class="cite xref">RFC6749</a>]</span>. Authorization server metadata <span>[<a href="#RFC8414" class="cite xref">RFC8414</a>]</span>, protected resource metadata <span>[<a href="#RFC9728" class="cite xref">RFC9728</a>]</span>, and the assertion types and client authentication methods referenced in this document apply to it unchanged.<a href="#section-2-7" class="pilcrow">¶</a></p>
+<p id="section-2-8"><strong>Bootstrap Credential:</strong> The credential a client uses to form the authorization grant in its first request to the KATS, for example an API key issued before the deployment adopted this profile or a WIMSE Workload Authorization Grant or SPIFFE JWT-SVID issued by a workload identity platform.<a href="#section-2-8" class="pilcrow">¶</a></p>
 <p id="section-2-9"><strong>Key Thumbprint:</strong> The base64url encoding <span>[<a href="#RFC4648" class="cite xref">RFC4648</a>]</span> of the SHA-256 hash of an API key's octets. It identifies an API key without revealing it.<a href="#section-2-9" class="pilcrow">¶</a></p>
 </section>
 </div>
@@ -1457,7 +1454,7 @@ appear in all capitals, as shown here.<a href="#section-2-1" class="pilcrow">¶<
       <h2 id="name-problem-statement">
 <a href="#section-3" class="section-number selfRef">3. </a><a href="#name-problem-statement" class="section-name selfRef">Problem Statement</a>
       </h2>
-<p id="section-3-1">API keys persist because they are simple to issue and simple to use. The same simplicity produces the problems below. Every one of them gets worse the longer a key lives.<a href="#section-3-1" class="pilcrow">¶</a></p>
+<p id="section-3-1">API keys persist because they are simple to issue and simple to use. The same simplicity produces the problems below. These problems compound over time and as deployments scale.<a href="#section-3-1" class="pilcrow">¶</a></p>
 <div id="sharing-and-secrecy">
 <section id="section-3.1">
         <h3 id="name-sharing-and-secrecy">
@@ -1497,35 +1494,17 @@ appear in all capitals, as shown here.<a href="#section-2-1" class="pilcrow">¶<
       <h2 id="name-overview">
 <a href="#section-4" class="section-number selfRef">4. </a><a href="#name-overview" class="section-name selfRef">Overview</a>
       </h2>
-<p id="section-4-1">The basic flow is the same, regardless of the bootstrap credential or the returned credential. The client sends one token request to the KATS. That request is a JWT bearer authorization grant request as defined in <span>[<a href="#RFC7523" class="cite xref">RFC7523</a>]</span>, profiled by this document in <a href="#protocol" class="auto internal xref">Section 5</a>. The client then receives a credential and presents it to the resource server. Only two inputs vary, namely the assertion the client sends, and the credential type it asks for.<a href="#section-4-1" class="pilcrow">¶</a></p>
-<p id="section-4-2">Below there are five examples of how this flow works, starting with the most basic version (use an API key to key the authorization grant and request a fresh API key) to using a platform attested bootstrap credential (WAG or SPIFFE) to request an OAuth access token. Note that the protocol and flow does not change, just the parameters, authorization grant assertions and the richness of the returned object, starting with an API key and ending with an OAuth access token.<a href="#section-4-2" class="pilcrow">¶</a></p>
-<div id="roles">
-<section id="section-4.1">
-        <h3 id="name-roles">
-<a href="#section-4.1" class="section-number selfRef">4.1. </a><a href="#name-roles" class="section-name selfRef">Roles</a>
-        </h3>
-<ul class="normal">
-<li class="normal" id="section-4.1-1.1">
-            <p id="section-4.1-1.1.1"><strong>Client:</strong> calls the resource server. Under this profile it always obtains its credential from the KATS first. Bootstrapping of the initial credential ("secret 0") may be manual or platform attested, depending on the risk profile and maturity of the deployment.<a href="#section-4.1-1.1.1" class="pilcrow">¶</a></p>
-</li>
-          <li class="normal" id="section-4.1-1.2">
-            <p id="section-4.1-1.2.1"><strong>KATS:</strong> the Key and Access Token Service. It validates the assertion and issues the requested credential. It may run on the resource server's own origin.<a href="#section-4.1-1.2.1" class="pilcrow">¶</a></p>
-</li>
-          <li class="normal" id="section-4.1-1.3">
-            <p id="section-4.1-1.3.1"><strong>Resource Server:</strong> accepts API keys, access tokens or both, and advertises which in its metadata (<a href="#metadata" class="auto internal xref">Section 8</a>).<a href="#section-4.1-1.3.1" class="pilcrow">¶</a></p>
-</li>
-        </ul>
-</section>
-</div>
+<p id="section-4-1">The basic flow is the same, regardless of the bootstrap credential or the returned credential. The client sends he same request to the KATS. That request is a JWT bearer authorization grant request as defined in <span>[<a href="#RFC7523" class="cite xref">RFC7523</a>]</span>, profiled by this document in <a href="#protocol" class="auto internal xref">Section 5</a>. The client then receives a credential and presents it to the resource server. The assertion the client sends, and the credential type it asks for are treated as parameters of the protocol that the deployment choose, based on its risk profile.<a href="#section-4-1" class="pilcrow">¶</a></p>
+<p id="section-4-2">This section presents five example flows. The first is the simplest and shows how the client uses an existing API key to compute the authorization grant and requests a new API key. The last uses a credential issued by a workload identity platform, either a JWT-SVID <span>[<a href="#SPIFFE" class="cite xref">SPIFFE</a>]</span> or a Workload Authorization Grant <span>[<a href="#WAG" class="cite xref">WAG</a>]</span>, to request an OAuth access token. The protocol and the message flow are the same in every example. Only the assertion used as the authorization grant and the type of credential returned differ.<a href="#section-4-2" class="pilcrow">¶</a></p>
 <div id="flow-1-obtaining-a-static-api-key-with-an-existing-api-key">
-<section id="section-4.2">
+<section id="section-4.1">
         <h3 id="name-flow-1-obtaining-a-static-a">
-<a href="#section-4.2" class="section-number selfRef">4.2. </a><a href="#name-flow-1-obtaining-a-static-a" class="section-name selfRef">Flow 1: Obtaining a Static API Key with an Existing API Key</a>
+<a href="#section-4.1" class="section-number selfRef">4.1. </a><a href="#name-flow-1-obtaining-a-static-a" class="section-name selfRef">Flow 1: Obtaining a Static API Key with an Existing API Key</a>
         </h3>
-<p id="section-4.2-1">The client already holds an API key, K0. Rather than presenting K0 directly, it computes a secret key JWT (<code>client_secret_jwt</code>) keyed with K0 (<a href="#grant-secret" class="auto internal xref">Section 6.1</a>) and sends it to the KATS. The KATS returns the API key the client should use. At this first step the KATS <span class="bcp14">MAY</span> return K0 itself. The figure shows the case where it issues a new static key, K1. Nothing changes for the resource server, but the client now has a protocol for obtaining keys, and the KATS can change what it returns without touching the client.<a href="#section-4.2-1" class="pilcrow">¶</a></p>
-<p id="section-4.2-2">Step (B) makes the issued key available to the resource server, and in step (C) the resource server confirms that it has registered the key. The KATS returns the key to the client only after that confirmation, so the client never holds a key the resource server cannot validate. How the key is provisioned is an implementation choice, such as a shared key store or database, but the channel <span class="bcp14">MUST</span> protect the key's confidentiality and integrity (<a href="#provisioning" class="auto internal xref">Section 5.6</a>). If the KATS returns K0 itself, the resource server already holds it and steps (B) and (C) are not needed. Flows 2 and 3 repeat these steps for every new key. Flows 4 and 5 do not need them.<a href="#section-4.2-2" class="pilcrow">¶</a></p>
+<p id="section-4.1-1">The client already holds an API key, K0. Rather than presenting K0 directly, it computes a secret key JWT (<code>client_secret_jwt</code>) keyed with K0 (<a href="#grant-secret" class="auto internal xref">Section 6.1</a>) and sends it to the KATS. The KATS returns the API key the client should use. At this first step the KATS <span class="bcp14">MAY</span> return K0 itself. The figure shows the case where it issues a new static key, K1. Nothing changes for the resource server, but the client now has a protocol for obtaining keys, and the KATS can change what it returns without touching the client.<a href="#section-4.1-1" class="pilcrow">¶</a></p>
+<p id="section-4.1-2">Step (B) makes the issued key available to the resource server, and in step (C) the resource server confirms that it has registered the key. The KATS returns the key to the client only after that confirmation, so the client never holds a key the resource server cannot validate. How the key is provisioned is an implementation choice, such as a shared key store or database, but the channel <span class="bcp14">MUST</span> protect the key's confidentiality and integrity (<a href="#provisioning" class="auto internal xref">Section 5.6</a>). If the KATS returns K0 itself, the resource server already holds it and steps (B) and (C) are not needed. Flows 2 and 3 repeat these steps for every new key. Flows 4 and 5 do not need them.<a href="#section-4.1-2" class="pilcrow">¶</a></p>
 <span id="name-obtaining-a-static-api-key-"></span><figure id="figure-1">
-          <div class="alignLeft art-text artwork" id="section-4.2-3.1">
+          <div class="alignLeft art-text artwork" id="section-4.1-3.1">
 <pre>
  Client                           KATS                 Resource Server
     |                               |                         |
@@ -1558,13 +1537,13 @@ appear in all capitals, as shown here.<a href="#section-2-1" class="pilcrow">¶<
 </section>
 </div>
 <div id="flow-2-obtaining-rotating-api-keys-with-an-existing-api-key">
-<section id="section-4.3">
+<section id="section-4.2">
         <h3 id="name-flow-2-obtaining-rotating-a">
-<a href="#section-4.3" class="section-number selfRef">4.3. </a><a href="#name-flow-2-obtaining-rotating-a" class="section-name selfRef">Flow 2: Obtaining Rotating API Keys with an Existing API Key</a>
+<a href="#section-4.2" class="section-number selfRef">4.2. </a><a href="#name-flow-2-obtaining-rotating-a" class="section-name selfRef">Flow 2: Obtaining Rotating API Keys with an Existing API Key</a>
         </h3>
-<p id="section-4.3-1">This is the same flow as above, except that each response carries a new key with a limited lifetime. The client keys each request with the API key it currently holds and receives the next one. Keys now rotate continuously, without operator action and without outages. Each running instance can hold its own key, limiting the blast radius while making individual requests traceable.<a href="#section-4.3-1" class="pilcrow">¶</a></p>
+<p id="section-4.2-1">This is the same flow as above, except that each response carries a new key with a limited lifetime. The client keys each request with the API key it currently holds and receives the next one. Keys now rotate continuously, without operator action and without outages. Each running instance can hold its own key, limiting the blast radius while making individual requests traceable.<a href="#section-4.2-1" class="pilcrow">¶</a></p>
 <span id="name-continuously-rotating-api-k"></span><figure id="figure-2">
-          <div class="alignLeft art-text artwork" id="section-4.3-2.1">
+          <div class="alignLeft art-text artwork" id="section-4.2-2.1">
 <pre>
  Client                           KATS                 Resource Server
     |                               |                         |
@@ -1608,13 +1587,13 @@ appear in all capitals, as shown here.<a href="#section-2-1" class="pilcrow">¶<
 </section>
 </div>
 <div id="flow-3-private-key-jwt-still-returning-api-keys">
-<section id="section-4.4">
+<section id="section-4.3">
         <h3 id="name-flow-3-private-key-jwt-stil">
-<a href="#section-4.4" class="section-number selfRef">4.4. </a><a href="#name-flow-3-private-key-jwt-stil" class="section-name selfRef">Flow 3: Private Key JWT, Still Returning API Keys</a>
+<a href="#section-4.3" class="section-number selfRef">4.3. </a><a href="#name-flow-3-private-key-jwt-stil" class="section-name selfRef">Flow 3: Private Key JWT, Still Returning API Keys</a>
         </h3>
-<p id="section-4.4-1">The client replaces the shared secret with a key pair. It signs the assertion with its private key, and its issuer is a URL that hosts the client's metadata document <span>[<a href="#CIMD" class="cite xref">CIMD</a>]</span>. The KATS fetches that document to obtain the public key. No secret is shared any more, and trust in the client's key rests on DNS and the Web PKI, which the KATS has to verify. The resource server still receives a rotating API key.<a href="#section-4.4-1" class="pilcrow">¶</a></p>
+<p id="section-4.3-1">The client replaces the shared secret with a key pair. It signs the assertion with its private key, and its issuer is a URL that hosts the client's metadata document <span>[<a href="#CIMD" class="cite xref">CIMD</a>]</span>. The KATS fetches that document to obtain the public key. No secret is shared any more, and trust in the client's key rests on DNS and the Web PKI, which the KATS has to verify. The resource server still receives a rotating API key.<a href="#section-4.3-1" class="pilcrow">¶</a></p>
 <span id="name-obtaining-a-rotating-api-ke"></span><figure id="figure-3">
-          <div class="alignLeft art-text artwork" id="section-4.4-2.1">
+          <div class="alignLeft art-text artwork" id="section-4.3-2.1">
 <pre>
  Client                       KATS         Client Metadata      Resource
                                                (CIMD)            Server
@@ -1656,14 +1635,14 @@ appear in all capitals, as shown here.<a href="#section-2-1" class="pilcrow">¶<
 </section>
 </div>
 <div id="flow-4-obtaining-an-access-token">
-<section id="section-4.5">
+<section id="section-4.4">
         <h3 id="name-flow-4-obtaining-an-access-">
-<a href="#section-4.5" class="section-number selfRef">4.5. </a><a href="#name-flow-4-obtaining-an-access-" class="section-name selfRef">Flow 4: Obtaining an Access Token</a>
+<a href="#section-4.4" class="section-number selfRef">4.4. </a><a href="#name-flow-4-obtaining-an-access-" class="section-name selfRef">Flow 4: Obtaining an Access Token</a>
         </h3>
-<p id="section-4.5-1">Once the resource server accepts access tokens, the client asks for one instead of an API key. The assertion can be either of the kinds used in Flows 2 and 3. The client presents the token in the Authorization header <span>[<a href="#RFC6750" class="cite xref">RFC6750</a>]</span>. The token can carry structure, such as audience, subject and scope, which the resource server uses for authorization and audit.<a href="#section-4.5-1" class="pilcrow">¶</a></p>
-<p id="section-4.5-2">Unlike Flows 1 to 3, the KATS provisions nothing to the resource server. The resource server validates the access token itself, for example a JWT access token <span>[<a href="#RFC9068" class="cite xref">RFC9068</a>]</span>, or asks the KATS by introspection <span>[<a href="#RFC7662" class="cite xref">RFC7662</a>]</span>. Once access tokens are used, API keys no longer need to be provisioned to the resource server. The resource server trusts the KATS and determines that it should accept the token because the KATS issued it. The token may be a JWT or an opaque access token, which would optionally need to be introspected before making an access decision. KATS signing key distribution is done in any of the OAuth compatible ways.<a href="#section-4.5-2" class="pilcrow">¶</a></p>
+<p id="section-4.4-1">Once the resource server accepts access tokens, the client asks for one instead of an API key. The assertion can be either of the kinds used in Flows 2 and 3. The client presents the token in the Authorization header <span>[<a href="#RFC6750" class="cite xref">RFC6750</a>]</span>. The token can carry structure, such as audience, subject and scope, which the resource server uses for authorization and audit.<a href="#section-4.4-1" class="pilcrow">¶</a></p>
+<p id="section-4.4-2">Unlike Flows 1 to 3, the KATS provisions nothing to the resource server. The resource server validates the access token itself, for example a JWT access token <span>[<a href="#RFC9068" class="cite xref">RFC9068</a>]</span>, or asks the KATS by introspection <span>[<a href="#RFC7662" class="cite xref">RFC7662</a>]</span>. Once access tokens are used, API keys no longer need to be provisioned to the resource server. The resource server trusts the KATS and determines that it should accept the token because the KATS issued it. The token may be a JWT or an opaque access token, which would optionally need to be introspected before making an access decision. KATS signing key distribution is done in any of the OAuth compatible ways.<a href="#section-4.4-2" class="pilcrow">¶</a></p>
 <span id="name-obtaining-an-access-token-i"></span><figure id="figure-4">
-          <div class="alignLeft art-text artwork" id="section-4.5-3.1">
+          <div class="alignLeft art-text artwork" id="section-4.4-3.1">
 <pre>
  Client                           KATS                 Resource Server
     |                               |                         |
@@ -1700,14 +1679,14 @@ appear in all capitals, as shown here.<a href="#section-2-1" class="pilcrow">¶<
 </section>
 </div>
 <div id="flow-5-workload-identity-federation">
-<section id="section-4.6">
+<section id="section-4.5">
         <h3 id="name-flow-5-workload-identity-fe">
-<a href="#section-4.6" class="section-number selfRef">4.6. </a><a href="#name-flow-5-workload-identity-fe" class="section-name selfRef">Flow 5: Workload Identity Federation</a>
+<a href="#section-4.5" class="section-number selfRef">4.5. </a><a href="#name-flow-5-workload-identity-fe" class="section-name selfRef">Flow 5: Workload Identity Federation</a>
         </h3>
-<p id="section-4.6-1">This flow uses workload identity federation: the client exchanges a JWT from an issuer the KATS already trusts for an access credential. Here the issuer is a workload identity platform. It gives each workload a credential scoped to the KATS, such as a JWT-SVID <span>[<a href="#SPIFFE" class="cite xref">SPIFFE</a>]</span> or a Workload Authorization Grant <span>[<a href="#WAG" class="cite xref">WAG</a>]</span>. The client sends that credential as the assertion. The KATS validates it against the platform's signing keys, which it obtains through existing trust anchor distribution mechanisms.<a href="#section-4.6-1" class="pilcrow">¶</a></p>
-<p id="section-4.6-2">The client holds no long-lived secret and has registered nothing with the KATS, so there is no shared secret to provision, rotate or protect.<a href="#section-4.6-2" class="pilcrow">¶</a></p>
+<p id="section-4.5-1">This flow uses workload identity federation: the client exchanges a JWT from an issuer the KATS already trusts for an access credential. Here the issuer is a workload identity platform. It gives each workload a credential scoped to the KATS, such as a JWT-SVID <span>[<a href="#SPIFFE" class="cite xref">SPIFFE</a>]</span> or a Workload Authorization Grant <span>[<a href="#WAG" class="cite xref">WAG</a>]</span>. The client sends that credential as the assertion. The KATS validates it against the platform's signing keys, which it obtains through existing trust anchor distribution mechanisms.<a href="#section-4.5-1" class="pilcrow">¶</a></p>
+<p id="section-4.5-2">The client holds no long-lived secret and has registered nothing with the KATS, so there is no shared secret to provision, rotate or protect.<a href="#section-4.5-2" class="pilcrow">¶</a></p>
 <span id="name-obtaining-an-access-token-w"></span><figure id="figure-5">
-          <div class="alignLeft art-text artwork" id="section-4.6-3.1">
+          <div class="alignLeft art-text artwork" id="section-4.5-3.1">
 <pre>
 Workload         Client                     KATS              Resource
 Platform                                                       Server
@@ -1743,11 +1722,11 @@ Platform                                                       Server
 </section>
 </div>
 <div id="summary-of-the-flows">
-<section id="section-4.7">
+<section id="section-4.6">
         <h3 id="name-summary-of-the-flows">
-<a href="#section-4.7" class="section-number selfRef">4.7. </a><a href="#name-summary-of-the-flows" class="section-name selfRef">Summary of the Flows</a>
+<a href="#section-4.6" class="section-number selfRef">4.6. </a><a href="#name-summary-of-the-flows" class="section-name selfRef">Summary of the Flows</a>
         </h3>
-<p id="section-4.7-1">The table below compares Flows 1 to 5 in terms of the authorization grant, setup and returned credentials.<a href="#section-4.7-1" class="pilcrow">¶</a></p>
+<p id="section-4.6-1">The table below compares Flows 1 to 5 in terms of the authorization grant, setup and returned credentials.<a href="#section-4.6-1" class="pilcrow">¶</a></p>
 <table class="center" id="table-1">
           <caption><a href="#table-1" class="selfRef">Table 1</a></caption>
 <thead>
