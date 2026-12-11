@@ -483,17 +483,17 @@ The client signs the JWT with a private key, following the pattern of the `priva
 
 Audience, expiry and replay rules are as in {{grant-secret}}.
 
-## JWT-SVID and Workload Authorization Grants {#grant-workload}
+## Workload Authorization Grants {#grant-workload}
 
-The client obtains a JWT-SVID {{SPIFFE}} or Workload Authorization Grant {{WAG}} whose audience is the KATS and sends it as the `assertion`. The KATS validates it against the trust anchors. Nothing is registered with the KATS and no long-lived secret exists on the client, which removes secrets management from the deployment.
+The client obtains a Workload Authorization Grant {{WAG}} whose audience is the KATS and sends it as the assertion. The KATS is configured in advance to trust the Workload Identity Provider that issued the WAG, and validates the WAG as specified in {{WAG}}. The client is not registered with the KATS and holds no long-lived secret.
 
 # Client Authentication {#client-auth}
 
-Client authentication is separate from the authorization grant ({{grants}}). The grant is what the credential is issued on; client authentication proves which client instance is calling. It is optional, and the grant works with or without it.
+Client authentication is separate from the authorization grant ({{grants}}) and is OPTIONAL. A JWT authorization grant can be used with or without client authentication ({{Section 3.1 of RFC7523}}). Whether the KATS requires client authentication, and which methods it supports, are matters of KATS policy. If client credentials are present in a request, the KATS MUST validate them.
 
-A client MAY also authenticate to the KATS on the same JWT bearer grant request, using mutual TLS {{RFC8705}}, SPIFFE credentials {{SPIFFE-OAUTH}}, or attestation-based client authentication {{ABCA}}, as {{Section 4.1 of RFC7521}} permits.
+A client that authenticates can use, for example, mutual TLS {{RFC8705}}, SPIFFE credentials {{SPIFFE-OAUTH}}, or attestation-based client authentication {{ABCA}}. Each of these methods authenticates an OAuth client that has a client identifier, and each specifies whether the client_id request parameter is required. A client that authenticates is therefore known to the KATS by a client identifier, in addition to the identifier in the iss claim of the assertion. This document does not define the relationship between the two.
 
-The grant type and the assertion do not change.
+Client authentication does not change the grant type or the assertion.
 
 # Metadata and Discovery {#metadata}
 
@@ -575,7 +575,7 @@ A deployment can move along either dimension independently. For example, a resou
 
 **Note**: when the grant is keyed with an API key and the KATS returns an access token, the API key is used only to key the grant and is no longer sent to the resource server.
 
-## Who Changes What {#who-changes}
+## Conformance Requirements {#who-changes}
 
 The REQUIRED items below form the minimum profile. Every implementation supports them: a secret key JWT (`client_secret_jwt`) grant ({{grant-secret}}) and rotating API keys. Together they mean any key can be replaced at any time, without an outage, including after a leak. The OPTIONAL items add protection beyond that minimum, such as removing shared secrets or moving to access tokens. A deployment adopts them when its risk profile calls for it.
 
@@ -614,7 +614,7 @@ The security considerations of {{RFC6749}}, {{RFC7521}}, {{RFC7523}}, {{RFC8693}
 
 ## Bootstrap Trust
 
-A deployment that starts from an existing API key is exactly as secure as that key at the first step. An attacker who already holds K0 can request credentials as well. The protection comes afterwards: once the rotation chain has moved on, a copy of an old key is worthless.
+A deployment that bootstraps from an existing API key is no more secure, at the first request, than that key. An attacker that holds K0 can use it to obtain credentials from the KATS. This profile provides protection only after the first rotation: once K0 has been replaced and is no longer accepted by the resource server or by the KATS, a copy of K0 is of no use to an attacker.
 
 ## Rotation Chain Forking
 
@@ -634,7 +634,7 @@ Assertions MUST carry `aud`, a short `exp` and a unique `jti`. The KATS MUST rej
 
 ## Bearer Credentials
 
-API keys are bearer credentials. Rotation limits how long a stolen key is useful, but does not prevent its use within that time. When the resource server supports them, sender-constrained access tokens using DPoP {{RFC9449}} or mutual TLS {{RFC8705}} remove that remaining window.
+API keys are bearer credentials. Rotation limits the period in which a stolen key can be used but does not prevent its use in that period. Sender-constrained access tokens, using DPoP {{RFC9449}} or mutual TLS {{RFC8705}}, prevent the use of a stolen token by a party that does not hold the associated key.
 
 ## Client Metadata Retrieval
 
@@ -642,7 +642,9 @@ A KATS that fetches client metadata documents is exposed to server-side request 
 
 # Privacy Considerations
 
-Per-instance keys make requests attributable. That is the goal, but it also lets a resource server link all requests made by one instance. Key thumbprints appear in assertions and may appear in logs. Thumbprints identify keys without revealing them, but they are still stable identifiers for as long as a key lives. Fetching a client metadata document tells the client's host that the client is talking to this KATS.
+Per-instance keys make requests attributable. That is the goal, but it also lets a resource server link all requests made by one instance. Key thumbprints appear in assertions and may appear in logs. Thumbprints identify keys without revealing them, but they are still stable identifiers for as long as a key lives.
+
+Fetching a client metadata document tells the client's host that the client is talking to this KATS.
 
 # IANA Considerations
 
@@ -681,12 +683,6 @@ Decoded header and claims of the assertion in {{fig-token-request}}. The KATS lo
 }
 ~~~
 
-# Relationship to Other Work
-
-- **OAuth 2.0 Token Exchange {{RFC8693}}:** STOP borrows `requested_token_type`, `issued_token_type` and the convention that `access_token` carries any issued credential. It does not use the token exchange grant.
-- Rotation discovery and rotation APIs discussed on the LEAK list: STOP answers "where do I get a new key?" through existing OAuth metadata ({{metadata}}), and "how do I rotate?" through the token endpoint ({{protocol}}). Whether keys rotate is signalled per response by `expires_in` ({{credential-types}}), not in metadata. Listing extant keys and their status is not covered here and could be a companion document.
-- **Secrets managers:** a secrets manager can act as a STOP client on behalf of the workloads it serves, using a single generic client for every compliant API instead of one integration per provider.
-
 # Open Issues
 
 - Is reusing `requested_token_type` outside token exchange acceptable to the OAuth WG, or does STOP need its own parameter?
@@ -696,6 +692,7 @@ Decoded header and claims of the assertion in {{fig-token-request}}. The KATS lo
 - How does an API-key-only resource server, which has no HTTP authentication scheme, signal `resource_metadata` in a `401`?
 - Key listing, status and revocation: in scope, or a companion document?
 - KATS metadata says only that the KATS supports the JWT bearer grant (`grant_types_supported`). How does a client learn which of the assertions in {{grants}} a KATS accepts, without out-of-band configuration?
+- When a client authenticates ({{client-auth}}), it has a client identifier in addition to the iss of the assertion. Must the two identify the same party, and does client authentication require registration with the KATS?
 
 # Acknowledgements
 {:unnumbered}
