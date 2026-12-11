@@ -1,0 +1,1376 @@
+
+
+
+
+Network Working Group                                       P. Kasselman
+Internet-Draft                                          Defakto Security
+Intended status: Standards Track                        11 December 2026
+Expires: 14 June 2027
+
+
+ LEAK STOP: Limiting Exposure of API Keys with a Secret-to-Token OAuth
+                                Profile
+                    draft-kasselman-leak-stop-latest
+
+Abstract
+
+   API keys are long-lived shared secrets used as credentials to
+   authenticate and authorize access to an API.  They are prone to
+   leaking, and a leaked API key must be rotated.  Rotation is
+   operationally complex and frequently causes outages.  This document
+   defines the Secret-to-Token OAuth Profile (STOP).  STOP lets an
+   application obtain a new credential by making a JWT bearer grant
+   request (RFC 7523) to a Key and Access Token Service (KATS).  The
+   application treats the returned credential as opaque.  The credential
+   can be an API key or an OAuth access token, depending on a request
+   parameter.  Because the same protocol returns either, STOP provides a
+   migration path from API keys to OAuth access tokens.  STOP also
+   decouples authentication from authorization.  This provides a second
+   migration path, from static symmetric keys to ephemeral asymmetric
+   keys used for authentication, with a range of options in between.
+
+About This Document
+
+   This note is to be removed before publishing as an RFC.
+
+   Status information for this document may be found at
+   https://datatracker.ietf.org/doc/draft-kasselman-leak-stop/.
+
+   Source for this draft and an issue tracker can be found at
+   https://github.com/PieterKas/draft-kasselman-leak-stop.
+
+Status of This Memo
+
+   This Internet-Draft is submitted in full conformance with the
+   provisions of BCP 78 and BCP 79.
+
+   Internet-Drafts are working documents of the Internet Engineering
+   Task Force (IETF).  Note that other groups may also distribute
+   working documents as Internet-Drafts.  The list of current Internet-
+   Drafts is at https://datatracker.ietf.org/drafts/current/.
+
+   Internet-Drafts are draft documents valid for a maximum of six months
+   and may be updated, replaced, or obsoleted by other documents at any
+   time.  It is inappropriate to use Internet-Drafts as reference
+   material or to cite them other than as "work in progress."
+
+   This Internet-Draft will expire on 14 June 2027.
+
+Copyright Notice
+
+   Copyright (c) 2026 IETF Trust and the persons identified as the
+   document authors.  All rights reserved.
+
+   This document is subject to BCP 78 and the IETF Trust's Legal
+   Provisions Relating to IETF Documents (https://trustee.ietf.org/
+   license-info) in effect on the date of publication of this document.
+   Please review these documents carefully, as they describe your rights
+   and restrictions with respect to this document.  Code Components
+   extracted from this document must include Revised BSD License text as
+   described in Section 4.e of the Trust Legal Provisions and are
+   provided without warranty as described in the Revised BSD License.
+
+Table of Contents
+
+   1.  Introduction
+     1.1.  An API Key Is an Unstructured Access Token
+     1.2.  The Secret-to-Token OAuth Profile
+     1.3.  Goals
+     1.4.  Non-Goals
+   2.  Conventions and Terminology
+   3.  Problem Statement
+     3.1.  Sharing and Secrecy
+     3.2.  Rotation and Outages
+     3.3.  Attribution and Traceability
+     3.4.  Cost of Recovery
+   4.  Overview
+     4.1.  Flow 1: Obtaining a Static API Key with an Existing API Key
+     4.2.  Flow 2: Obtaining Rotating API Keys with an Existing API
+           Key
+     4.3.  Flow 3: Obtaining Rotating API Keys with a Private Key JWT
+     4.4.  Flow 4: Obtaining an Access Token
+     4.5.  Flow 5: Obtaining an Access Token with a Workload
+           Authorization Grant
+     4.6.  Summary of the Flows
+   5.  Protocol
+     5.1.  Token Request
+     5.2.  Credential Types
+     5.3.  Token Response
+     5.4.  Expiry and Renewal
+     5.5.  Errors
+     5.6.  Making API Keys Available to the Resource Server
+   6.  Authorization Grant Assertions
+     6.1.  Secret Key JWT Keyed with an API Key
+     6.2.  Private Key JWT
+     6.3.  Workload Authorization Grants
+   7.  Client Authentication
+   8.  Metadata and Discovery
+     8.1.  Resource Server Metadata
+     8.2.  KATS Metadata
+     8.3.  Discovering the KATS
+   9.  Migration Path
+     9.1.  Migration Dimensions
+     9.2.  Conformance Requirements
+     9.3.  Moving the KATS
+     9.4.  Backward Compatibility
+   10. Security Considerations
+     10.1.  Bootstrap Trust
+     10.2.  Rotation Chain Forking
+     10.3.  HMAC Key Strength
+     10.4.  Key Storage at the KATS
+     10.5.  Replay
+     10.6.  Bearer Credentials
+     10.7.  Client Metadata Retrieval
+   11. Privacy Considerations
+   12. IANA Considerations
+     12.1.  OAuth URI Registry
+     12.2.  OAuth Protected Resource Metadata
+     12.3.  OAuth Authorization Server Metadata
+     12.4.  OAuth Extensions Error Registry
+   13. References
+     13.1.  Normative References
+     13.2.  Informative References
+   Appendix A.  Example Assertion Keyed with an API Key
+   Appendix B.  Open Issues
+   Acknowledgements
+   Author's Address
+
+1.  Introduction
+
+   API keys are widely used to authenticate and authorize calls to HTTP
+   APIs, inside enterprises and across the public Internet.  OAuth 2.0
+   [RFC6749] is an authorization framework that does far more than API
+   keys do.  It supports user consent, delegation to third-party
+   applications, scoped and time-limited access, and several ways to
+   authenticate clients.  However, in its simplest form, an application
+   obtains an access token and presents it to an API, and that access
+   token is functionally an API key.  This document profiles only the
+   subset of OAuth needed to issue and rotate credentials that the
+   application treats as opaque, which can be either API keys or access
+   tokens.  It also provides an on-ramp to the broader OAuth and WIMSE
+   family of standards for deployments that later want it.
+
+1.1.  An API Key Is an Unstructured Access Token
+
+   In OAuth, a client obtains an access token from an authorization
+   server and presents that token to a resource server.  From the
+   resource server's perspective, an access token is a credential that
+   the client presents with each request.  An API key is the same.  The
+   two differ in how they are issued and in what they convey.  An access
+   token is obtained through a defined protocol, typically has a limited
+   lifetime, and can carry structured information about the party it was
+   issued to and the access it grants.  An API key is typically issued
+   once through a provider-specific process (often manual), does not
+   expire, and conveys no such information.
+
+   This document treats an API key as an access token that has no
+   structure and, in most deployments, no defined lifetime.  API keys
+   can therefore be issued in the same way as access tokens, using the
+   OAuth token endpoint, grant types, and client authentication methods
+   that already exist.
+
+1.2.  The Secret-to-Token OAuth Profile
+
+   STOP profiles the JWT bearer authorization grant [RFC7523] as the
+   single way a client obtains the credential it presents to a resource
+   server.  The client sends a token request carrying a JWT assertion
+   and states which type of credential it wants.  The Key and Access
+   Token Service (KATS) returns that credential.  The client presents it
+   to the resource server as it does today.
+
+   Two things can change independently over time without changing the
+   protocol:
+
+   *  *What the client presents to the KATS.* A secret key JWT
+      (client_secret_jwt) keyed with the API key it already holds, a
+      private key JWT (private_key_jwt), or a Workload Authorization
+      Grant (WAG), so that nothing has to be set up in advance.
+
+   *  *What the client requests from the KATS.* A static API key, a
+      fresh API key on every request (rotation), or a structured, short-
+      lived access token.
+
+1.3.  Goals
+
+   *  Require limited change in client behavior: call the KATS before
+      presenting a credential.
+
+   *  Allow each deployment to move along either dimension (Section 9.1)
+      at its own pace.
+
+   *  Reuse existing OAuth mechanisms: grants, client authentication,
+      metadata and discovery.
+
+   *  Allow the KATS to start as a small endpoint on the resource
+      server's own origin.
+
+1.4.  Non-Goals
+
+   *  Defining new assertion types or client authentication methods.
+      STOP profiles existing ones.
+
+   *  Replacing OAuth for deployments that already use it.
+
+   *  Requiring a separate, full-featured authorization server.
+
+   *  Defining an API for listing, inspecting or revoking keys out of
+      band.
+
+      -  Inspecting and revoking keys have OAuth equivalents in OAuth
+         2.0 Token Introspection [RFC7662] and OAuth 2.0 Token
+         Revocation [RFC7009] and may be profiled for those purposes.
+
+      -  Listing keys or clients is a new addition and may require
+         additional LEAK work.
+
+2.  Conventions and Terminology
+
+   The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT",
+   "SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and
+   "OPTIONAL" in this document are to be interpreted as described in
+   BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all
+   capitals, as shown here.
+
+   This document uses the terms "access token", "authorization server",
+   "client", "resource server" and "token endpoint" defined by OAuth 2.0
+   [RFC6749], and "assertion" as defined in [RFC7521].  It also defines
+   the following terms.
+
+   *API Key:* An opaque string that a client presents to a resource
+   server on each request, typically in an HTTP header, to authenticate
+   and authorize the request.  An API key carries no structure the
+   client is expected to interpret.  In this specification it is issued
+   and handled like an opaque OAuth access token.  It differs only in
+   its token type identifier and in how it is presented to the resource
+   server (Section 5.3 and Section 8.1).
+
+   *Static API Key:* An API key that remains valid until it is revoked.
+
+   *Rotating API Key:* An API key with a limited lifetime, where each
+   issuance returns a new value.
+
+   *Credential:* Whatever the client presents to the resource server: a
+   static API key, a rotating API key, or an access token.
+
+   *Key and Access Token Service (KATS):* A credential issuance server
+   that implements the issuance protocol defined in this document.  A
+   KATS can be co-located with the resource server, can serve a single
+   resource server, and can initially issue only API keys.  In OAuth
+   terms, a KATS acts as an authorization server [RFC6749].
+   Authorization server metadata [RFC8414], protected resource metadata
+   [RFC9728], and the assertion types and client authentication methods
+   referenced in this document apply to it unchanged.
+
+   *Bootstrap Credential:* The credential a client uses to form the
+   authorization grant in its first request to the KATS, for example an
+   API key issued before the deployment adopted this profile or a
+   Workload Authorization Grant [WAG].
+
+   *Key Thumbprint:* The base64url encoding [RFC4648] of the SHA-256
+   hash of an API key's octets.  It identifies an API key without
+   revealing it.
+
+3.  Problem Statement
+
+   API keys persist because they are simple to issue and simple to use.
+   The same simplicity produces the problems below.  These problems
+   compound over time and as deployments scale.
+
+3.1.  Sharing and Secrecy
+
+   An API key is a bearer secret shared between the client and the
+   resource server.  In practice it is also shared among people,
+   pipelines, configuration files and environments.  Every copy is a
+   place it can leak from.  Because the key travels on every request, it
+   is also exposed to every intermediary and log on the request path.
+
+3.2.  Rotation and Outages
+
+   Rotating an API key means issuing a new value, distributing it to
+   every holder, and revoking the old one.  There is no protocol for any
+   of these steps.  Each provider exposes its own management API or
+   console, and each client needs its own integration.  A holder that
+   misses the update fails.  As a result, rotation is deferred, and keys
+   live for years.
+
+3.3.  Attribution and Traceability
+
+   When many instances or parties hold the same key, the resource server
+   cannot tell which of them made a request.  Once a key is out, there
+   is no reliable way to know who else holds it.  Audit logs record the
+   key, not the actor.
+
+3.4.  Cost of Recovery
+
+   A leaked long-lived key must be revoked at once, which breaks every
+   legitimate holder at the same time.  Recovering means finding all of
+   them and redistributing a new key by hand.  The longer the key has
+   lived, the more holders there are to find.
+
+4.  Overview
+
+   The basic flow is the same, regardless of the bootstrap credential or
+   the returned credential.  The client sends the same request to the
+   KATS.  That request is a JWT bearer authorization grant request as
+   defined in [RFC7523], profiled by this document in Section 5.  The
+   client then receives a credential and presents it to the resource
+   server.  The assertion the client sends and the credential type it
+   requests are parameters of the protocol, which a deployment chooses
+   based on its risk profile.
+
+   This section presents five example flows.  The first is the simplest
+   and shows how the client uses an existing API key to compute the
+   authorization grant and requests a new API key.  The last uses a
+   Workload Authorization Grant [WAG] to request an OAuth access token.
+   The protocol and the message flow are the same in every example.
+   Only the assertion used as the authorization grant and the type of
+   credential returned differ.
+
+4.1.  Flow 1: Obtaining a Static API Key with an Existing API Key
+
+   The client already holds an API key, K0.  Instead of presenting K0 to
+   the resource server, the client computes a secret key JWT
+   (client_secret_jwt) keyed with K0 (Section 6.1) and sends it to the
+   KATS as the authorization grant.  The KATS returns the API key that
+   the client is to use.  In this first step, the KATS can return K0
+   itself, in which case nothing changes for the resource server.  The
+   figure shows the case in which the KATS issues a new static key, K1.
+   In either case, the client now obtains its key through a defined
+   protocol, and the KATS can later change the credential it returns
+   without any change to the client.
+
+   In step (B), the KATS makes the issued key available to the resource
+   server.  In step (C), the resource server confirms that it has
+   registered the key.  The KATS returns the key to the client only
+   after it receives this confirmation, so the client never holds a key
+   that the resource server cannot validate.  The provisioning mechanism
+   is an implementation choice, for example a shared key store or
+   database, but it is required to protect the confidentiality and
+   integrity of the key (Section 5.6).  If the KATS returns K0, the
+   resource server already holds the key, and steps (B) and (C) are
+   omitted.  Flows 2 and 3 repeat steps (B) and (C) for every new key.
+   Flows 4 and 5 do not use them.
+
+   Client                           KATS                 Resource Server
+      |                               |                         |
+      | (A) JWT Authorization Grant   |                         |
+      |  (JWT keyed with K0,          |                         |
+      |   aud=KATS)                   |                         |
+      |  requested_token_type=api_key |                         |
+      |------------------------------>|                         |
+      |                               | validate HMAC           |
+      |                               | using K0                |
+      |                               | (B) provision K1 over   |
+      |                               | a secure channel        |
+      |                               |------------------------>|
+      |                               | (C) ack: K1 registered  |
+      |                               |<------------------------|
+      | (D) Token Response            |                         |
+      |  access_token=K1              |                         |
+      |  issued_token_type=api_key    |                         |
+      |<------------------------------|                         |
+      | (E) API request with K1       |                         |
+      |-------------------------------------------------------->|
+      | (F) API response              |                         |
+      |<--------------------------------------------------------|
+      |                               |                         |
+
+    Figure 1: Obtaining a static API key with the RFC 7523 profile of
+         Section 5, using a secret key JWT keyed with an API key
+                              (Section 6.1)
+
+4.2.  Flow 2: Obtaining Rotating API Keys with an Existing API Key
+
+   This flow is the same as Flow 1, except that each response carries a
+   new API key with a limited lifetime.  For each request, the client
+   computes the authorization grant with the API key it currently holds
+   and receives the next key in the response.  Keys therefore rotate
+   continuously, without operator action and without service
+   interruption.  Each client instance can hold its own key, which
+   limits the effect of a compromised key to that instance and makes
+   requests attributable to it.
+
+   Client                           KATS                 Resource Server
+      |                               |                         |
+      | (A) JWT Authorization Grant   |                         |
+      |  (JWT keyed with K1,          |                         |
+      |   aud=KATS)                   |                         |
+      |  requested_token_type=api_key |                         |
+      |------------------------------>|                         |
+      |                               | (B) provision K2        |
+      |                               |------------------------>|
+      |                               | (C) ack: K2 registered  |
+      |                               |<------------------------|
+      | (D) access_token=K2           |                         |
+      |<------------------------------|                         |
+      | (E) API requests with K2      |                         |
+      |-------------------------------------------------------->|
+      |<--------------------------------------------------------|
+      |                               |                         |
+      | (F) JWT Authorization Grant   |                         |
+      |  (JWT keyed with K2,          |                         |
+      |   aud=KATS)                   |                         |
+      |  requested_token_type=api_key |                         |
+      |------------------------------>|                         |
+      |                               | (G) provision K3        |
+      |                               |------------------------>|
+      |                               | (H) ack: K3 registered  |
+      |                               |<------------------------|
+      | (I) access_token=K3           |                         |
+      |<------------------------------|                         |
+      | (J) API requests with K3      |                         |
+      |-------------------------------------------------------->|
+      |<--------------------------------------------------------|
+      |                               |                         |
+
+  Figure 2: Continuously rotating API keys with the RFC 7523 profile of
+     Section 5, using a secret key JWT keyed with the current API key
+                 (Section 6.1).  Lifetimes are examples.
+
+4.3.  Flow 3: Obtaining Rotating API Keys with a Private Key JWT
+
+   In this flow, the client replaces the shared secret with an
+   asymmetric key pair.  The client signs the assertion with its private
+   key and sets the iss and sub claims to its Client Identifier URL
+   [CIMD].  The KATS retrieves the Client ID Metadata Document from that
+   URL to obtain the client's public key.  [CIMD] defines this retrieval
+   for a client_id and uses the published key for client authentication.
+   This profile applies the same retrieval to the issuer of an
+   authorization grant (Section 6.2).  The client and the KATS no longer
+   share a secret.  Trust in the client's public key instead depends on
+   DNS and the Web PKI.  The KATS issues a rotating API key, which the
+   client presents to the resource server.
+
+ Client                       KATS         Client Metadata      Resource
+                                               (CIMD)            Server
+    |                           |                 |                 |
+    | (A) JWT Authorization     |                 |                 |
+    |     Grant                 |                 |                 |
+    |  (JWT signed with         |                 |                 |
+    |   private key,            |                 |                 |
+    |   iss=client_id URL,      |                 |                 |
+    |   aud=KATS)               |                 |                 |
+    |  requested_token_type=    |                 |                 |
+    |    api_key                |                 |                 |
+    |-------------------------->|                 |                 |
+    |                           | (B) GET         |                 |
+    |                           | client_id URL   |                 |
+    |                           |---------------->|                 |
+    |                           | (C) metadata    |                 |
+    |                           | with jwks       |                 |
+    |                           |<----------------|                 |
+    |                           | verify JWT      |                 |
+    |                           | (D) provision   |                 |
+    |                           | K1 to RS        |                 |
+    |                           |---------------------------------->|
+    |                           | (E) ack: K1     |                 |
+    |                           | registered      |                 |
+    |                           |<----------------------------------|
+    | (F) access_token=K1       |                 |                 |
+    |<--------------------------|                 |                 |
+    | (G) API requests with K1  |                 |                 |
+    |-------------------------------------------------------------->|
+    |<--------------------------------------------------------------|
+    |                           |                 |                 |
+
+   Figure 3: Obtaining a rotating API key with the RFC 7523 profile
+      of Section 5, using a private key JWT and client metadata
+                       discovery (Section 6.2)
+
+4.4.  Flow 4: Obtaining an Access Token
+
+   If the resource server accepts access tokens, the client requests an
+   access token instead of an API key.  The assertion can be any of
+   those used in Flows 2 and 3.  The client presents the access token in
+   the Authorization header field [RFC6750].  The access token can carry
+   information such as the audience, subject, and scope, which the
+   resource server uses for authorization and audit.
+
+   Unlike Flows 1 to 3, the KATS does not provision anything to the
+   resource server.  The resource server accepts the access token
+   because the KATS issued it.  If the access token is a JWT [RFC9068],
+   the resource server validates it locally with the KATS's signing
+   keys, which it obtains in the same way as from any OAuth
+   authorization server.  If the access token is opaque, the resource
+   server validates it by token introspection [RFC7662].
+
+   Client                           KATS                 Resource Server
+      |                               |                         |
+      | (A) JWT Authorization Grant   |                         |
+      |  (JWT keyed with K1, or       |                         |
+      |   signed with private key,    |                         |
+      |   aud=KATS)                   |                         |
+      |  requested_token_type=        |                         |
+      |    access_token               |                         |
+      |  resource=https://api.example |                         |
+      |------------------------------>|                         |
+      | (B) access_token=eyJ... (JWT) |                         |
+      |     token_type=Bearer         |                         |
+      |     expires_in=300            |                         |
+      |<------------------------------|                         |
+      | (C) API request with          |                         |
+      |     Bearer eyJ...             |                         |
+      |-------------------------------------------------------->|
+      |                               | (D) optional:           |
+      |                               | introspect access       |
+      |                               | token [RFC7662]         |
+      |                               |<------------------------|
+      |                               | (E) introspection       |
+      |                               | response                |
+      |                               |------------------------>|
+      | (F) API response              |                         |
+      |<--------------------------------------------------------|
+      |                               |                         |
+
+      Figure 4: Obtaining an access token instead of an API key with
+     the RFC 7523 profile of Section 5 (Sections 6.1 and 6.2).  Steps
+        (D) and (E), token introspection [RFC7662], are optional.
+
+4.5.  Flow 5: Obtaining an Access Token with a Workload Authorization
+      Grant
+
+   This flow uses a Workload Authorization Grant (WAG) [WAG].  A WAG is
+   a JWT authorization grant [RFC7523] that names one workload and is
+   signed by a Workload Identity Provider operated by the platform that
+   hosts the workload.  Here, the client is the workload.  The client
+   obtains a WAG whose audience is the KATS and sends it as the
+   authorization grant.  The KATS is configured in advance to trust the
+   Workload Identity Provider and validates the WAG with that provider's
+   signing keys.
+
+   The client holds no long-lived secret and is not registered with the
+   KATS.  No shared secret needs to be provisioned, rotated, or
+   protected.
+
+  Workload
+  Identity         Client                     KATS              Resource
+  Provider                                                       Server
+      |               |                         |                   |
+      | (A) attest    |                         |                   |
+      |<--------------|                         |                   |
+      | (B) WAG,      |                         |                   |
+      | aud=KATS      |                         |                   |
+      |-------------->|                         |                   |
+      |               | (C) JWT Authorization   |                   |
+      |               |     Grant               |                   |
+      |               |  (WAG, aud=KATS)        |                   |
+      |               |  requested_token_type=  |                   |
+      |               |    access_token         |                   |
+      |               |------------------------>|                   |
+      |               |                         | validate WAG      |
+      |               | (D) access_token=eyJ... |                   |
+      |               |     expires_in=300      |                   |
+      |               |<------------------------|                   |
+      |               | (E) Authorization:      |                   |
+      |               |     Bearer eyJ...       |                   |
+      |               |-------------------------------------------->|
+      |               |<--------------------------------------------|
+      |               |                         |                   |
+
+     Figure 5: Obtaining an access token with the RFC 7523 profile of
+          Section 5, using a WAG as the assertion (Section 6.3)
+
+4.6.  Summary of the Flows
+
+   The table below compares Flows 1 to 5 in terms of the authorization
+   grant, setup and returned credentials.
+
+    +======+=====================+=======================+============+
+    | Flow | Authorization grant | Set up in advance     | Credential |
+    |      |                     |                       | returned   |
+    +======+=====================+=======================+============+
+    | 1    | Secret key JWT      | API key               | Static API |
+    |      | (existing API key)  |                       | key        |
+    +------+---------------------+-----------------------+------------+
+    | 2    | Secret key JWT      | First API key only    | Rotating   |
+    |      | (current API key)   |                       | API key    |
+    +------+---------------------+-----------------------+------------+
+    | 3    | Private key JWT     | Client Identifier URL | Rotating   |
+    |      | (CIMD)              |                       | API key    |
+    +------+---------------------+-----------------------+------------+
+    | 4    | Secret key JWT or   | As above              | Access     |
+    |      | private key JWT     |                       | token      |
+    +------+---------------------+-----------------------+------------+
+    | 5    | WAG                 | Trust in the Workload | Access     |
+    |      |                     | Identity Provider     | token      |
+    +------+---------------------+-----------------------+------------+
+
+                                  Table 1
+
+5.  Protocol
+
+   A client obtains every credential with a single token request to the
+   KATS token endpoint.  That request uses the JWT bearer authorization
+   grant [RFC7523] together with the requested_token_type parameter of
+   OAuth 2.0 Token Exchange [RFC8693].  The rest of this section
+   profiles that request and its response.
+
+5.1.  Token Request
+
+   The client sends an HTTP POST to the KATS token endpoint using the
+   application/x-www-form-urlencoded format, with these parameters:
+
+   *  grant_type: REQUIRED.  The value urn:ietf:params:oauth:grant-
+      type:jwt-bearer [RFC7523].
+
+   *  assertion: REQUIRED.  A JWT [RFC7519] used as the authorization
+      grant, as profiled in Section 6.
+
+   *  requested_token_type: REQUIRED.  The type of credential requested,
+      as defined in Section 5.2.  This parameter is defined in
+      Section 2.1 of [RFC8693].
+
+   *  resource: OPTIONAL.  The resource server the credential is for
+      [RFC8707].  A KATS serving more than one resource server SHOULD
+      require it.
+
+   *  scope: OPTIONAL.  As defined in [RFC6749].
+
+   The KATS MUST validate the assertion as described in [RFC7523] and
+   Section 6.  A client registration is not required: the assertion
+   identifies the client.
+
+   POST /token HTTP/1.1
+   Host: api.example.com
+   Content-Type: application/x-www-form-urlencoded
+
+   grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer
+   &assertion=eyJhbGciOiJIUzI1NiJ9...
+   &requested_token_type=
+     urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Aapi_key
+
+   Figure 6: Token request for an API key (line breaks for display only)
+
+5.2.  Credential Types
+
+   This profile uses these token type identifiers:
+
+   +=============================================+===========+=========+
+   |Identifier                                   |Credential |Defined  |
+   |                                             |           |in       |
+   +=============================================+===========+=========+
+   |urn:ietf:params:oauth:token-type:api_key     |An API     |This     |
+   |                                             |key,       |document |
+   |                                             |static or  |         |
+   |                                             |rotating   |         |
+   +---------------------------------------------+-----------+---------+
+   |urn:ietf:params:oauth:token-type:access_token|An OAuth   |[RFC8693]|
+   |                                             |access     |         |
+   |                                             |token      |         |
+   +---------------------------------------------+-----------+---------+
+
+                                  Table 2
+
+   Whether an API key is static or rotating is a matter of KATS policy
+   and is not signalled to the client.
+
+5.3.  Token Response
+
+   On success the KATS returns a response as defined in Section 2.2.1 of
+   [RFC8693]:
+
+   *  access_token: REQUIRED.  The issued credential.  Following
+      [RFC8693], this member carries the credential even when it is an
+      API key rather than an access token.
+
+   *  issued_token_type: REQUIRED.  The type of the issued credential.
+
+   *  token_type: REQUIRED.  Bearer [RFC6750] for access tokens.  N_A
+      for API keys, which the client presents as described by the
+      resource server's metadata (Section 8.1).
+
+   *  expires_in: OPTIONAL.  As defined in [RFC6749].  A client is not
+      required to act on it.
+
+   *  scope: As defined in [RFC6749].
+
+   The response MUST include Cache-Control: no-store.
+
+   HTTP/1.1 200 OK
+   Content-Type: application/json
+   Cache-Control: no-store
+
+   {
+     "access_token": "sk_7Hq2vX0pLr9mWc4T",
+     "issued_token_type":
+       "urn:ietf:params:oauth:token-type:api_key",
+     "token_type": "N_A",
+     "expires_in": 3600
+   }
+
+            Figure 7: Token response carrying a rotating API key
+
+5.4.  Expiry and Renewal
+
+   The resource server alone determines whether a credential is valid.
+   A client is not required to track the lifetime of a credential.  When
+   the resource server rejects a credential, for example with a 401
+   response carrying error="invalid_token" [RFC6750], the client
+   requests a new credential from the KATS and retries the request.  A
+   client MAY request a new credential at any other time.
+
+   An API key that the resource server no longer accepts can still be
+   used to compute the authorization grant (Section 6.1).  The KATS MUST
+   accept an assertion keyed with the API key it most recently issued to
+   the client, and determines by policy for how long it does so.
+
+   When the KATS issues key K(n+1) in response to an assertion keyed
+   with K(n), K(n) MUST remain valid until its own expiry, so that
+   requests already in flight succeed.  The KATS MAY shorten that window
+   once the resource server has seen K(n+1) in use.  Each credential
+   SHOULD be usable as a bootstrap credential only once, so a replayed
+   assertion cannot fork the rotation chain.
+
+5.5.  Errors
+
+   Errors use the format of Section 5.2 of [RFC6749]:
+
+   *  invalid_grant: the assertion is invalid, has expired, or was keyed
+      with an API key that the KATS no longer accepts for computing an
+      authorization grant (Section 5.4).
+
+   *  unsupported_token_type: the KATS cannot issue the requested
+      credential type for this client or resource.  This value is
+      already registered for token revocation [RFC7009].  This document
+      extends its use to the token endpoint.
+
+   *  invalid_target: the requested resource is unknown or not served by
+      this KATS [RFC8707].
+
+   A client that receives unsupported_token_type when requesting an
+   access token MAY retry, requesting an API key.
+
+5.6.  Making API Keys Available to the Resource Server
+
+   An API key carries no structure the resource server can verify on its
+   own.  When the KATS issues an API key, it MUST therefore make the
+   key, or a verifier for it, available to the resource server before
+   returning the key to the client.  The KATS MUST also give the key's
+   expiry, if it has one.
+
+   This document does not define the mechanism.  A shared database, a
+   key store or an internal API are all acceptable, provided the channel
+   protects confidentiality and integrity and only the KATS can write to
+   it.  The KATS SHOULD provide a verifier, such as a hash of the key,
+   rather than the key itself, so that the resource server's store does
+   not hold usable keys.
+
+   The resource server MUST confirm to the KATS that it has registered
+   each key.  The KATS MUST NOT return a key to the client before it
+   receives that confirmation, so the KATS, the resource server and the
+   client never disagree about which keys are valid.  If confirmation
+   does not arrive in time, the KATS MUST NOT return the key, SHOULD
+   withdraw it from the resource server, and SHOULD respond with an HTTP
+   503 status and a Retry-After header.  The client keeps using its
+   current key, which remains valid (Section 5.4), and retries later.
+
+   This step is not needed when the KATS issues access tokens that the
+   resource server can validate itself [RFC9068] or by introspection
+   [RFC7662].
+
+6.  Authorization Grant Assertions
+
+   This profile defines no new assertion type.  It profiles three
+   existing kinds of assertion, all used with the JWT bearer grant,
+   ordered from "a secret is shared" to "nothing is set up in advance".
+   Client authentication is separate and optional (Section 7).
+
+   A client may move from one to the next without any other change to
+   its requests.
+
+    +=======================+================+============+==========+
+    | Method                | Specifications | KATS needs | Secret   |
+    |                       |                | in advance | shared   |
+    +=======================+================+============+==========+
+    | Secret key JWT keyed  | [RFC7523]      | The API    | Yes, not |
+    | with an API key       | [RFC7518]      | key        | sent on  |
+    | (client_secret_jwt    | [OIDC-CORE]    |            | the wire |
+    | pattern), Section 6.1 |                |            |          |
+    +-----------------------+----------------+------------+----------+
+    | Private key JWT       | [RFC7523]      | Client     | No       |
+    | (private_key_jwt),    | [OIDC-CORE]    | Identifier |          |
+    | Section 6.2           | [CIMD]         | URL, or a  |          |
+    |                       |                | registered |          |
+    |                       |                | public key |          |
+    +-----------------------+----------------+------------+----------+
+    | WAG, Section 6.3      | [WAG]          | Trust in   | No       |
+    |                       |                | the        |          |
+    |                       |                | Workload   |          |
+    |                       |                | Identity   |          |
+    |                       |                | Provider   |          |
+    +-----------------------+----------------+------------+----------+
+
+                                 Table 3
+
+6.1.  Secret Key JWT Keyed with an API Key
+
+   The client computes a JWT with an HMAC [RFC7518] keyed with the
+   octets of the API key it currently holds.  This follows the pattern
+   of the client_secret_jwt client authentication method (Section 9 of
+   [OIDC-CORE]), with the API key in place of the client secret.  Here
+   the JWT is sent as the authorization grant (Section 2.1 of
+   [RFC7523]), not as a client assertion (Section 2.2 of [RFC7523]).
+   The JWT:
+
+   *  MUST use alg HS256.  A KATS MAY support stronger HMAC algorithms.
+
+   *  MUST carry iss and sub equal to the Key Thumbprint of the API key,
+      so the KATS can find the key without seeing it.
+
+   *  MUST carry aud equal to the KATS issuer identifier [RFC8414].  For
+      authorization grants, Section 4 of [RFC10070] allows either the
+      issuer identifier or the token endpoint URL; this profile uses the
+      issuer identifier only.
+
+   *  MUST carry exp, iat and jti.  The lifetime SHOULD be no more than
+      a few minutes.
+
+   The key never travels to the KATS.  A captured assertion expires
+   quickly and, because of its jti, cannot be replayed.
+
+6.2.  Private Key JWT
+
+   The client signs the JWT with a private key, following the pattern of
+   the private_key_jwt client authentication method (Section 9 of
+   [OIDC-CORE]), and sends it as the authorization grant (Section 2.1 of
+   [RFC7523]).  The KATS learns the public key in one of two ways:
+
+   *  *Client ID Metadata Document* [CIMD]: The iss and sub claims are
+      the client's Client Identifier URL.  [CIMD] defines a Client
+      Identifier URL as a client_id and describes the use of keys
+      published in the Client ID Metadata Document for client
+      authentication (Section 2.2 of [RFC7523]).  This profile extends
+      that use to the authorization grant (Section 2.1 of [RFC7523]).
+      The KATS treats the iss claim of the assertion as a Client
+      Identifier URL, retrieves the Client ID Metadata Document from
+      that URL, and verifies the signature of the assertion with a key
+      from the jwks or jwks_uri property of the document.  When it does
+      so, the KATS MUST apply the requirements that [CIMD] places on an
+      authorization server, including those on the format of the Client
+      Identifier URL, on matching the client_id property of the document
+      to that URL, and on retrieval of the document.  No registration is
+      needed.
+
+   *  *Pre-registered key*: The client's public key is registered with
+      the KATS in advance, together with an identifier for it.  How the
+      key is registered, and the form of the identifier, are outside the
+      scope of this document.  The iss and sub claims carry that
+      identifier, which the KATS uses to find the key and verify the
+      signature of the assertion.  The identifier is not required to be
+      an OAuth client identifier.
+
+   Audience, expiry and replay rules are as in Section 6.1.
+
+6.3.  Workload Authorization Grants
+
+   The client obtains a Workload Authorization Grant [WAG] whose
+   audience is the KATS and sends it as the assertion.  The KATS is
+   configured in advance to trust the Workload Identity Provider that
+   issued the WAG, and validates the WAG as specified in [WAG].  The
+   client is not registered with the KATS and holds no long-lived
+   secret.
+
+7.  Client Authentication
+
+   Client authentication is separate from the authorization grant
+   (Section 6) and is OPTIONAL.  A JWT authorization grant can be used
+   with or without client authentication (Section 3.1 of [RFC7523]).
+   Whether the KATS requires client authentication, and which methods it
+   supports, are matters of KATS policy.  If client credentials are
+   present in a request, the KATS MUST validate them.
+
+   A client that authenticates can use, for example, mutual TLS
+   [RFC8705], SPIFFE credentials [SPIFFE-OAUTH], or attestation-based
+   client authentication [ABCA].  Each of these methods authenticates an
+   OAuth client that has a client identifier, and each specifies whether
+   the client_id request parameter is required.  A client that
+   authenticates is therefore known to the KATS by a client identifier,
+   in addition to the identifier in the iss claim of the assertion.
+   This document does not define the relationship between the two.
+
+   Client authentication does not change the grant type or the
+   assertion.
+
+8.  Metadata and Discovery
+
+   Protected resource metadata lets the resource server declare what it
+   accepts, and authorization server metadata lets the KATS declare what
+   it can issue.  Both use existing OAuth metadata documents, each with
+   a small number of new parameters.  A client that reads both knows
+   which credential to request, without out-of-band configuration.
+
+8.1.  Resource Server Metadata
+
+   A resource server publishes protected resource metadata [RFC9728].
+   Its existing authorization_servers member lists the issuer identifier
+   of the KATS.  This document adds:
+
+   *  credential_types_supported: REQUIRED.  A JSON array of the token
+      type identifiers (Section 5.2) the resource server accepts, in
+      order of preference.
+
+   *  api_key_presentation: REQUIRED if credential_types_supported
+      includes api_key.  A JSON object describing how the client
+      presents an API key.  Its members are header, the HTTP header
+      field name (for example X-API-Key, a common convention shown for
+      illustration only.  This document does not define or register any
+      header field), and optionally scheme, an authentication scheme
+      that prefixes the value when header is Authorization.
+
+   {
+     "resource": "https://api.example.com",
+     "authorization_servers": ["https://api.example.com"],
+     "credential_types_supported": [
+       "urn:ietf:params:oauth:token-type:access_token",
+       "urn:ietf:params:oauth:token-type:api_key"
+     ],
+     "api_key_presentation": { "header": "X-API-Key" }
+   }
+
+      Figure 8: Resource server accepting access tokens, with API keys
+                               as a fallback
+
+8.2.  KATS Metadata
+
+   The KATS publishes authorization server metadata [RFC8414].  It MUST
+   include grant_types_supported with the value
+   urn:ietf:params:oauth:grant-type:jwt-bearer, because the default for
+   an omitted grant_types_supported does not include it (Section 2 of
+   [RFC8414]).  This document adds:
+
+   *  issued_token_types_supported: REQUIRED.  A JSON array of the token
+      type identifiers the KATS can issue.
+
+   {
+     "issuer": "https://api.example.com",
+     "token_endpoint": "https://api.example.com/token",
+     "grant_types_supported": [
+       "urn:ietf:params:oauth:grant-type:jwt-bearer"
+     ],
+     "issued_token_types_supported": [
+       "urn:ietf:params:oauth:token-type:api_key"
+     ]
+   }
+
+      Figure 9: KATS co-located with the resource server, issuing API
+                                 keys only
+
+8.3.  Discovering the KATS
+
+   A client finds the KATS in one of three ways, in order of preference:
+
+   1.  Configuration, where the client is given the resource server's
+       metadata URL or the KATS issuer identifier.
+
+   2.  The resource server's metadata at its well-known location
+       [RFC9728].
+
+   3.  A 401 response from the resource server carrying the
+       resource_metadata parameter in WWW-Authenticate [RFC9728].
+
+   When the KATS is co-located with the resource server, its issuer
+   identifier is the resource server's origin, and both metadata
+   documents are served from that origin's /.well-known/ path.
+
+9.  Migration Path
+
+   After adopting STOP, a deployment changes its risk profile by
+   changing the grant, the credential, or both (Section 9.1).  The wire
+   protocol remains the same, with the only changes in the parameters
+   used, the grant and authentication mechanisms selected by the client
+   and the returned artifact (API key or access token).  Each change is
+   small and can be made on its own, and a deployment can stop at any
+   point.
+
+9.1.  Migration Dimensions
+
+   Each STOP exchange has two separate dimensions:
+
+   1.  *What the client presents to the KATS:* the authorization grant
+       assertion (Section 6).
+
+   2.  *What the client requests from the KATS:* a credential type, in
+       requested_token_type (Section 5.2), which will be presented to
+       the resource server.
+
+   Any grant can be combined with any credential type.  The resource
+   server's metadata says which credential types it accepts
+   (Section 8.1), and the KATS's metadata says which it can issue
+   (Section 8.2).
+
+   In the table, rows are the grant and columns are the credential the
+   client requests, receives and presents to the resource server.
+
+   +=============================+===========+===========+============+
+   | Grant presented to the KATS | Static    | Rotating  | Access     |
+   |                             | API key   | API key   | token      |
+   +=============================+===========+===========+============+
+   | None: no KATS (today)       | N/A       | N/A       | N/A        |
+   +-----------------------------+-----------+-----------+------------+
+   | Secret key JWT              | Available | Available | Available  |
+   | (Section 6.1)               |           |           | (see note) |
+   +-----------------------------+-----------+-----------+------------+
+   | Private key JWT             | Available | Available | Available  |
+   | (Section 6.2)               |           |           |            |
+   +-----------------------------+-----------+-----------+------------+
+   | WAG (Section 6.3)           | Available | Available | Available  |
+   +-----------------------------+-----------+-----------+------------+
+
+                                 Table 4
+
+   A deployment can move along either dimension independently.  For
+   example, a resource server can begin accepting access tokens while
+   clients still present API-key-keyed grants, and a client can move to
+   a private key while still receiving API keys.
+
+   *Note*: when the grant is keyed with an API key and the KATS returns
+   an access token, the API key is used only to key the grant and is no
+   longer sent to the resource server.
+
+9.2.  Conformance Requirements
+
+   The REQUIRED items below form the minimum profile.  Every
+   implementation supports them: a secret key JWT (client_secret_jwt)
+   grant (Section 6.1) and rotating API keys.  Together they mean any
+   key can be replaced at any time, without an outage, including after a
+   leak.  The OPTIONAL items add protection beyond that minimum, such as
+   removing shared secrets or moving to access tokens.  A deployment
+   adopts them when its risk profile calls for it.
+
+   *Client.* Always calls the KATS before the API and presents the
+   credential the KATS returns.  Depending on the risk profile, it adds
+   support for:
+
+   *  REQUIRED: A secret key JWT keyed with an API key (Section 6.1)
+
+   *  OPTIONAL: A private key JWT (Section 6.2)
+
+   *  OPTIONAL: A WAG (Section 6.3)
+
+   *  OPTIONAL: Access tokens as the returned credential
+
+   *KATS.* Is deployed once, possibly on the resource server's origin,
+   and publishes its metadata.  Depending on the risk profile, it adds
+   support for:
+
+   *  REQUIRED: A secret key JWT keyed with an API key (Section 6.1)
+
+   *  REQUIRED: Rotating API keys, provisioned to the resource server
+      (Section 5.6)
+
+   *  OPTIONAL: A private key JWT (Section 6.2), retrieving Client ID
+      Metadata Documents
+
+   *  OPTIONAL: A WAG (Section 6.3), trusting the Workload Identity
+      Provider
+
+   *  OPTIONAL: Access tokens, optionally with introspection
+
+   *Resource server.* Publishes metadata naming the KATS.  Depending on
+   the credential used, it adds support for:
+
+   *  REQUIRED: Accepting and acknowledging keys provisioned by the
+      KATS, for rotating API keys
+
+   *  OPTIONAL: Validating access tokens, locally or by introspection
+
+9.3.  Moving the KATS
+
+   A KATS can start as an endpoint on the resource server's own origin,
+   backed by the existing key store.  To move it to a dedicated
+   authorization server, the operator changes authorization_servers in
+   the resource server's metadata.  Clients that discover the KATS
+   through metadata follow the change without reconfiguration.
+
+9.4.  Backward Compatibility
+
+   A resource server that adopts this profile MAY continue to accept
+   static API keys from clients that have not adopted it.  Clients that
+   have adopted it gain rotation as soon as the KATS starts issuing
+   rotating keys.  Operators can measure adoption by the share of
+   requests that carry KATS-issued credentials, and can retire static
+   keys once that share is high enough.
+
+10.  Security Considerations
+
+   The security considerations of [RFC6749], [RFC7521], [RFC7523],
+   [RFC8693] and the OAuth 2.0 Security Best Current Practice [RFC9700]
+   apply.  In addition:
+
+10.1.  Bootstrap Trust
+
+   A deployment that bootstraps from an existing API key is no more
+   secure, at the first request, than that key.  An attacker that holds
+   K0 can use it to obtain credentials from the KATS.  This profile
+   provides protection only after the first rotation: once K0 has been
+   replaced and is no longer accepted by the resource server or by the
+   KATS, a copy of K0 is of no use to an attacker.
+
+10.2.  Rotation Chain Forking
+
+   If an attacker and the legitimate client both use K(n) to request a
+   successor, the chain forks.  A KATS SHOULD treat a second use of the
+   same credential as a bootstrap credential as a compromise.  It SHOULD
+   then revoke every credential descended from that credential, which
+   forces re-bootstrap.  This mirrors refresh token rotation
+   (Section 4.14.2 of [RFC9700]).
+
+10.3.  HMAC Key Strength
+
+   Section 3.2 of [RFC7518] requires HMAC keys at least as long as the
+   hash output, which is 256 bits for HS256.  A KATS MUST NOT accept
+   assertions keyed with API keys shorter than that.  API keys issued
+   under this profile MUST contain at least 256 bits of entropy.
+   Deployments with shorter legacy keys need to replace them once before
+   adopting Section 6.1.
+
+10.4.  Key Storage at the KATS
+
+   To verify an assertion keyed with an API key, the KATS needs the key
+   itself, not only a hash of it.  Many providers store only key hashes
+   today.  Because Section 6.1 is part of the minimum profile
+   (Section 9.2), such providers need to keep a verification secret for
+   each key during migration.  Moving clients to Section 6.2 removes
+   that need.
+
+10.5.  Replay
+
+   Assertions MUST carry aud, a short exp and a unique jti.  The KATS
+   MUST reject a jti it has already seen within the assertion's
+   lifetime.
+
+10.6.  Bearer Credentials
+
+   API keys are bearer credentials.  Rotation limits the period in which
+   a stolen key can be used but does not prevent its use in that period.
+   Sender-constrained access tokens, using DPoP [RFC9449] or mutual TLS
+   [RFC8705], prevent the use of a stolen token by a party that does not
+   hold the associated key.
+
+10.7.  Client Metadata Retrieval
+
+   A KATS that retrieves Client ID Metadata Documents is exposed to
+   server-side request forgery and to the consequences of DNS or Web PKI
+   compromise.  The security considerations of [CIMD] apply.
+
+11.  Privacy Considerations
+
+   Per-instance keys make requests attributable.  That is the goal, but
+   it also lets a resource server link all requests made by one
+   instance.  Key thumbprints appear in assertions and may appear in
+   logs.  Thumbprints identify keys without revealing them, but they are
+   still stable identifiers for as long as a key lives.
+
+   Retrieving a Client ID Metadata Document tells the client's host that
+   the client is talking to this KATS.
+
+12.  IANA Considerations
+
+12.1.  OAuth URI Registry
+
+   Register urn:ietf:params:oauth:token-type:api_key in the "OAuth URI"
+   registry [RFC6755], with this document as the reference.
+
+12.2.  OAuth Protected Resource Metadata
+
+   Register credential_types_supported and api_key_presentation
+   (Section 8.1).
+
+12.3.  OAuth Authorization Server Metadata
+
+   Register issued_token_types_supported (Section 8.2).
+
+12.4.  OAuth Extensions Error Registry
+
+   Add the token endpoint as a usage location for unsupported_token_type
+   (Section 5.5).
+
+13.  References
+
+13.1.  Normative References
+
+   [RFC2119]  Bradner, S., "Key words for use in RFCs to Indicate
+              Requirement Levels", BCP 14, RFC 2119,
+              DOI 10.17487/RFC2119, March 1997,
+              <https://www.rfc-editor.org/rfc/rfc2119>.
+
+   [RFC4648]  Josefsson, S., "The Base16, Base32, and Base64 Data
+              Encodings", RFC 4648, DOI 10.17487/RFC4648, October 2006,
+              <https://www.rfc-editor.org/rfc/rfc4648>.
+
+   [RFC6749]  Hardt, D., Ed., "The OAuth 2.0 Authorization Framework",
+              RFC 6749, DOI 10.17487/RFC6749, October 2012,
+              <https://www.rfc-editor.org/rfc/rfc6749>.
+
+   [RFC6750]  Jones, M. and D. Hardt, "The OAuth 2.0 Authorization
+              Framework: Bearer Token Usage", RFC 6750,
+              DOI 10.17487/RFC6750, October 2012,
+              <https://www.rfc-editor.org/rfc/rfc6750>.
+
+   [RFC7518]  Jones, M., "JSON Web Algorithms (JWA)", RFC 7518,
+              DOI 10.17487/RFC7518, May 2015,
+              <https://www.rfc-editor.org/rfc/rfc7518>.
+
+   [RFC7519]  Jones, M., Bradley, J., and N. Sakimura, "JSON Web Token
+              (JWT)", RFC 7519, DOI 10.17487/RFC7519, May 2015,
+              <https://www.rfc-editor.org/rfc/rfc7519>.
+
+   [RFC7521]  Campbell, B., Mortimore, C., Jones, M., and Y. Goland,
+              "Assertion Framework for OAuth 2.0 Client Authentication
+              and Authorization Grants", RFC 7521, DOI 10.17487/RFC7521,
+              May 2015, <https://www.rfc-editor.org/rfc/rfc7521>.
+
+   [RFC7523]  Jones, M., Campbell, B., and C. Mortimore, "JSON Web Token
+              (JWT) Profile for OAuth 2.0 Client Authentication and
+              Authorization Grants", RFC 7523, DOI 10.17487/RFC7523, May
+              2015, <https://www.rfc-editor.org/rfc/rfc7523>.
+
+   [RFC8174]  Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC
+              2119 Key Words", BCP 14, RFC 8174, DOI 10.17487/RFC8174,
+              May 2017, <https://www.rfc-editor.org/rfc/rfc8174>.
+
+   [RFC8414]  Jones, M., Sakimura, N., and J. Bradley, "OAuth 2.0
+              Authorization Server Metadata", RFC 8414,
+              DOI 10.17487/RFC8414, June 2018,
+              <https://www.rfc-editor.org/rfc/rfc8414>.
+
+   [RFC8693]  Jones, M., Nadalin, A., Campbell, B., Ed., Bradley, J.,
+              and C. Mortimore, "OAuth 2.0 Token Exchange", RFC 8693,
+              DOI 10.17487/RFC8693, January 2020,
+              <https://www.rfc-editor.org/rfc/rfc8693>.
+
+   [RFC8707]  Campbell, B., Bradley, J., and H. Tschofenig, "Resource
+              Indicators for OAuth 2.0", RFC 8707, DOI 10.17487/RFC8707,
+              February 2020, <https://www.rfc-editor.org/rfc/rfc8707>.
+
+   [RFC9728]  Jones, M.B., Hunt, P., and A. Parecki, "OAuth 2.0
+              Protected Resource Metadata", RFC 9728,
+              DOI 10.17487/RFC9728, April 2025,
+              <https://www.rfc-editor.org/rfc/rfc9728>.
+
+   [RFC10070] Jones, M.B., Campbell, B., Mortimore, C., and F. Skokan,
+              "Updates to OAuth 2.0 JSON Web Token (JWT) Client
+              Authentication and Assertion-Based Authorization Grants",
+              RFC 10070, DOI 10.17487/RFC10070, November 2026,
+              <https://www.rfc-editor.org/rfc/rfc10070>.
+
+13.2.  Informative References
+
+   [ABCA]     Looker, T., Bastian, P., and C. Bormann, "OAuth 2.0
+              Attestation-Based Client Authentication", Work in
+              Progress, Internet-Draft, draft-ietf-oauth-attestation-
+              based-client-auth-12, 12 October 2026,
+              <https://datatracker.ietf.org/doc/html/draft-ietf-oauth-
+              attestation-based-client-auth-12>.
+
+   [CIMD]     Parecki, A. and E. Smith, "OAuth Client ID Metadata
+              Document", Work in Progress, Internet-Draft, draft-ietf-
+              oauth-client-id-metadata-document-03, 2 November 2026,
+              <https://datatracker.ietf.org/doc/html/draft-ietf-oauth-
+              client-id-metadata-document-03>.
+
+   [OIDC-CORE]
+              Sakimura, N., Bradley, J., Jones, M., Medeiros, B. de.,
+              and C. Mortimore, "OpenID Connect Core 1.0 incorporating
+              errata set 2", 15 December 2023,
+              <https://openid.net/specs/openid-connect-core-1_0.html>.
+
+   [RFC6755]  Campbell, B. and H. Tschofenig, "An IETF URN Sub-Namespace
+              for OAuth", RFC 6755, DOI 10.17487/RFC6755, October 2012,
+              <https://www.rfc-editor.org/rfc/rfc6755>.
+
+   [RFC7009]  Lodderstedt, T., Ed., Dronia, S., and M. Scurtescu, "OAuth
+              2.0 Token Revocation", RFC 7009, DOI 10.17487/RFC7009,
+              August 2013, <https://www.rfc-editor.org/rfc/rfc7009>.
+
+   [RFC7662]  Richer, J., Ed., "OAuth 2.0 Token Introspection",
+              RFC 7662, DOI 10.17487/RFC7662, October 2015,
+              <https://www.rfc-editor.org/rfc/rfc7662>.
+
+   [RFC8705]  Campbell, B., Bradley, J., Sakimura, N., and T.
+              Lodderstedt, "OAuth 2.0 Mutual-TLS Client Authentication
+              and Certificate-Bound Access Tokens", RFC 8705,
+              DOI 10.17487/RFC8705, February 2020,
+              <https://www.rfc-editor.org/rfc/rfc8705>.
+
+   [RFC9068]  Bertocci, V., "JSON Web Token (JWT) Profile for OAuth 2.0
+              Access Tokens", RFC 9068, DOI 10.17487/RFC9068, October
+              2021, <https://www.rfc-editor.org/rfc/rfc9068>.
+
+   [RFC9449]  Fett, D., Campbell, B., Bradley, J., Lodderstedt, T.,
+              Jones, M., and D. Waite, "OAuth 2.0 Demonstrating Proof of
+              Possession (DPoP)", RFC 9449, DOI 10.17487/RFC9449,
+              September 2023, <https://www.rfc-editor.org/rfc/rfc9449>.
+
+   [RFC9700]  Lodderstedt, T., Bradley, J., Labunets, A., and D. Fett,
+              "Best Current Practice for OAuth 2.0 Security", BCP 240,
+              RFC 9700, DOI 10.17487/RFC9700, January 2025,
+              <https://www.rfc-editor.org/rfc/rfc9700>.
+
+   [SPIFFE-OAUTH]
+              Schwenkschuster, A., Kasselman, P., Rose, S., Thorgersen,
+              S., and N. Cam-Winget, "OAuth SPIFFE Client
+              Authentication", Work in Progress, Internet-Draft, draft-
+              ietf-oauth-spiffe-client-auth-03, 2 November 2026,
+              <https://datatracker.ietf.org/doc/html/draft-ietf-oauth-
+              spiffe-client-auth-03>.
+
+   [WAG]      Carleton, P., Steele, N., Parecki, A., Schwenkschuster,
+              A., and B. Campbell, "Workload Authorization Grant", Work
+              in Progress, Internet-Draft, draft-carleton-workload-
+              authz-grant-02, 2 November 2026,
+              <https://datatracker.ietf.org/doc/html/draft-carleton-
+              workload-authz-grant-02>.
+
+Appendix A.  Example Assertion Keyed with an API Key
+
+   Decoded header and claims of the assertion in Figure 6.  The KATS
+   looks up the key by thumbprint and verifies the HMAC with it.
+
+   { "alg": "HS256" }
+
+   {
+     "iss": "Q2hhbmdlTWVUaHVtYnByaW50T2ZBUElLZXk",
+     "sub": "Q2hhbmdlTWVUaHVtYnByaW50T2ZBUElLZXk",
+     "aud": "https://api.example.com",
+     "iat": 1796400000,
+     "exp": 1796400120,
+     "jti": "4f1c0b7e-9a2d-4c55-8e61-2d3b9f0a7c11"
+   }
+
+Appendix B.  Open Issues
+
+   *  Is reusing requested_token_type outside token exchange acceptable
+      to the OAuth WG, or does STOP need its own parameter?
+
+   *  Is token_type=N_A plus resource server metadata the right way to
+      say how an API key is presented?
+
+   *  Legacy keys shorter than 256 bits, and providers that store only
+      key hashes (Section 10.3 and Section 10.4).
+
+   *  How does an API-key-only resource server, which has no HTTP
+      authentication scheme, signal resource_metadata in a 401?
+
+   *  Key listing, status and revocation: in scope, or a companion
+      document?
+
+   *  KATS metadata says only that the KATS supports the JWT bearer
+      grant (grant_types_supported).  How does a client learn which of
+      the assertions in Section 6 a KATS accepts, without out-of-band
+      configuration?
+
+   *  When a client authenticates (Section 7), it has a client
+      identifier in addition to the iss of the assertion.  Must the two
+      identify the same party, and does client authentication require
+      registration with the KATS?
+
+Acknowledgements
+
+   To be added.
+
+Author's Address
+
+   Pieter Kasselman
+   Defakto Security
+   Email: pieter@defakto.security
